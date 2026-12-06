@@ -1,0 +1,43 @@
+{
+  "name": "rainbound",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RAINBOUND — When it rains, I fly. A free-flight exploration game over a rainy Tokyo, in the browser.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fetch-city": "node tools/fetch-city.mjs",
+    "build-character": "node tools/build-character.mjs",
+    "smoke": "node tools/smoke.mjs"
+  },
+  "dependencies": {
+    "@dgreenheck/ez-tree": "1.1.0",
+    "@takram/three-atmosphere": "0.19.1",
+    "@takram/three-clouds": "0.7.6",
+    "@takram/three-geospatial": "0.9.1",
+    "@takram/three-geospatial-effects": "0.6.4",
+    "earcut": "3.2.4",
+    "n8ao": "2.0.1",
+    "postprocessing": "6.39.5",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "@types/three": "0.186.0",
+    "puppeteer-core": "24.43.1",
+    "sharp": "0.34.5",
+    "typescript": "5.9.3",
+    "vite": "8.3.2",
+    "vitest": "5.1.2"
+  }
+}
