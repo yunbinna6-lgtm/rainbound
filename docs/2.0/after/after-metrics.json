@@ -1,0 +1,10 @@
+{
+  "url": "http://127.0.0.1:5291/?quality=medium",
+  "loadSeconds": 9.095,
+  "msPerFrameSoftware": 2547,
+  "lastFrame": {
+    "calls": 416,
+    "triangles": 8984064
+  },
+  "errors": []
+}

@@ -11,8 +11,9 @@ of freedom here. Success = the player wants to keep flying with no reward, and t
 - **Stack**: Three.js, TypeScript, Vite, WebGL (WebGPU only if proven), Web Audio, GLTF/GLB character, high-quality
   post-processing. PC browsers on macOS and Windows; deployable to Vercel; no paid API, no login, no game server.
   Primary target: **Apple Silicon Macs** at a stable frame rate.
-- **Character**: an ordinary young man in modern everyday clothes; no suit, cape, wings, jetpack or thrusters; natural
-  proportions, skin, hair and clothing; never a cube or a crude mannequin in the final version.
+- **Character**: the brief asked for an ordinary young man in everyday clothes (no suit, cape, wings, jetpack); in 2.0
+  the owner chose the Mixamo character **Ch20** (racing suit, helmet) as the hero — owner's decision, keep it. The CC0
+  MakeHuman young man (hoodie, jeans) stays as the fallback. Never a cube or a crude mannequin.
 - **Flight pose**: head and face lead, facing the direction of travel; torso near horizontal with a natural tilt;
   arms close to the body, elbows softly bent, hands by the waist; legs trailing behind; the whole body banks in
   turns; flatter when accelerating, upper body rises when slowing; near-upright relaxed pose when hovering. Hair and
@@ -72,8 +73,9 @@ src/
   config/flight.ts      every flight and camera number
   player/Player.ts      states and physics (ground, air, fly, landing, sit, lie)
   camera/FlightCamera.ts
-  character/            Character (GLB + clips + procedural poses), rig.ts (bone roles), poses.ts
-  weather/              Weather (cycle, power), RainEffect (post-process rain)
+  character/            Character (GLB + clips + procedural poses + retargeting), profiles.ts, rig.ts (bone roles),
+                        poses.ts, ForegroundPass (the body drawn crisp after the clouds)
+  weather/              Weather (cycle, power), RainPass (world-space rain and splashes)
   audio/AudioEngine.ts  all sound and music, synthesised
   city/                 City interface, CityWorld adapter, fuji.ts; plateau/ = vendored Procedural Tokyo (MIT)
   world/Collision.ts    building prisms from the city tiles
@@ -82,15 +84,20 @@ src/
 public/
   tiles/shinjuku, ortho/shinjuku   compiled city (PLATEAU / OSM / GSI)
   textures/, assets/takram         CC0 textures; cloud noise volumes
-  models/hero.glb                  the character (built by tools/build-character.mjs)
-tools/  build-character.mjs, fetch-city.mjs, smoke.mjs, visual.mjs, shot.mjs
+  models/hero-mixamo.glb           the hero (Mixamo Ch20; tools/build-mixamo.mjs from the owner's FBX, not in git)
+  models/anim-mixamo.glb           Mixamo skeleton + 14 clips (drives other rigs by retargeting)
+  models/hero.glb                  CC0 fallback character (tools/build-character.mjs)
+tools/  build-mixamo.mjs, build-character.mjs, fetch-city.mjs, smoke.mjs, scenes.mjs (10 comparison scenes),
+        video.mjs (fixed-step flight video)
 tests/  vitest unit tests (collision, weather/power, player physics)
 ```
 
 ## Swapping parts
 
-- **Character**: any humanoid GLB; give its bone names as a `RigMap` (`src/character/rig.ts`, Mixamo map included)
-  and load it in `Game.init`. Poses are written per bone role, not per bone name.
+- **Character**: add a `CharacterProfile` (`src/character/profiles.ts`): model URL, `RigMap` (`rig.ts`; Mixamo and
+  MakeHuman maps included), clip names, hip offsets. Clips for another skeleton can be retargeted
+  (`profile.animations`). Poses are written per bone role, not per bone name. Mixamo FBX → GLB:
+  `npm i --no-save fbx2gltf && node tools/build-mixamo.mjs <folder of .fbx> <character.fbx>`.
 - **City**: another PLATEAU area: compile it with Procedural Tokyo's pipeline (or `npm run fetch-city -- <area>` to
   take it from that project's published build), then change `area` in `Game`. Another kind of city: implement the
   `City` interface (`src/city/City.ts`).

@@ -303,6 +303,10 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
   const pos = new Buf(1 << 16), nor = new Buf(1 << 16), col = new Buf(1 << 16), fac = new Buf(1 << 16), bld = new Buf(1 << 16), pho = new Buf(1 << 15);
   let pu = -1, pv = -1; // photo coordinates of the vertices being added (-1: none)
   const ends = new Buf(1 << 12);
+  // RAINBOUND: small solids on the roofs for collision (fences, parapets, condensers, tanks, housings):
+  // per solid y0, y1 and the four corners of its footprint (x, z) — 10 floats
+  const solids = new Buf(1 << 12);
+  let collide = false; // while set, every box() is also a solid
   const photo = { pos: new Buf(1 << 12), nor: new Buf(1 << 12), uv: new Buf(1 << 12), mark: new Buf(1 << 10) }; // roofs with an aerial photo
 
   buildings.forEach((b, i) => {
@@ -356,13 +360,85 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
     };
     const quad = (p, q, r, s, ref, c, kind, layer) => { tri(p, q, r, ref, c, kind, layer); tri(p, r, s, ref, c, kind, layer); };
     // Box sitting on y0, aligned to (dx, dz), without a bottom face.
+    const solid = (cx, cz, y0, y1, hx, hz, dx, dz) => {
+      const C = (sx, sz) => [cx + dx * hx * sx - dz * hz * sz, cz + dz * hx * sx + dx * hz * sz];
+      solids.push(y0, y1, ...C(-1, -1), ...C(1, -1), ...C(1, 1), ...C(-1, 1));
+    };
     const box = (cx, cz, y0, y1, hx, hz, dx, dz, c, layer) => {
+      if (collide) solid(cx, cz, y0, y1, Math.max(hx, 0.06), Math.max(hz, 0.06), dx, dz);
       const P = (sx, sz, y) => [cx + dx * hx * sx - dz * hz * sz, y, cz + dz * hx * sx + dx * hz * sz];
       quad(P(-1, -1, y1), P(1, -1, y1), P(1, 1, y1), P(-1, 1, y1), [0, 1, 0], c, KIND.SOLID, layer);
       quad(P(-1, -1, y0), P(1, -1, y0), P(1, -1, y1), P(-1, -1, y1), [dz, 0, -dx], c, KIND.SOLID, layer);
       quad(P(-1, 1, y0), P(1, 1, y0), P(1, 1, y1), P(-1, 1, y1), [-dz, 0, dx], c, KIND.SOLID, layer);
       quad(P(1, -1, y0), P(1, 1, y0), P(1, 1, y1), P(1, -1, y1), [dx, 0, dz], c, KIND.SOLID, layer);
       quad(P(-1, -1, y0), P(-1, 1, y0), P(-1, 1, y1), P(-1, -1, y1), [-dx, 0, -dz], c, KIND.SOLID, layer);
+    };
+
+    // RAINBOUND: PLATEAU's detailed roofs come without what a Tokyo roof carries. On each flat part of one (large
+    // enough to stand on): a painted steel fence round the edge, rows of air-conditioner condensers, a water tank
+    // on its frame, a stair housing, vents.
+    const furnishRoofs = (flats) => {
+      if (b.height < 8) return;
+      const fence = lin([0.36, 0.39, 0.37]), metal = lin([0.72, 0.73, 0.72]), dark = lin([0.3, 0.3, 0.31]), tankCol = lin([0.8, 0.8, 0.76]);
+      for (const f of flats.sort((a, c) => c.area - a.area).slice(0, 3)) {
+        if (f.area < 45) continue;
+        const rings = [f.xz], y = f.y, n = f.xz.length / 2;
+        let cx = 0, cz = 0;
+        for (let i = 0; i < n; i++) { cx += f.xz[i * 2]; cz += f.xz[i * 2 + 1]; }
+        cx /= n; cz /= n;
+        // fence: posts every ~1.8 m, a top rail and a middle rail, 0.15 m in from the edge
+        if (f.area > 80) for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n, ax = f.xz[i * 2], az = f.xz[i * 2 + 1], bx = f.xz[j * 2], bz = f.xz[j * 2 + 1];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 1.2) continue;
+          const dx = (bx - ax) / len, dz = (bz - az) / len;
+          // inwards: whichever side of the edge is inside the roof
+          let px = -dz, pz = dx;
+          const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+          if (!insideRings(mx + px * 0.5, mz + pz * 0.5, rings)) { px = -px; pz = -pz; }
+          const ox = px * 0.15, oz = pz * 0.15;
+          solid(mx + ox, mz + oz, y, y + 1.1, len / 2, 0.08, dx, dz); // (one solid for the whole run of fence)
+          collide = false;
+          box(mx + ox, mz + oz, y + 1.04, y + 1.1, len / 2, 0.025, dx, dz, fence, WALL.SIDING);
+          box(mx + ox, mz + oz, y + 0.52, y + 0.56, len / 2, 0.015, dx, dz, fence, WALL.SIDING);
+          const posts = Math.max(1, Math.round(len / 1.8));
+          for (let k = 0; k <= posts; k++) { const t = k / posts; box(ax + (bx - ax) * t + ox, az + (bz - az) * t + oz, y, y + 1.1, 0.025, 0.025, dx, dz, fence, WALL.SIDING); }
+          collide = true;
+        }
+        // the long axis of the patch, to line things up with
+        let lx = 1, lz = 0, best = 0;
+        for (let i = 0; i < n; i++) { const j = (i + 1) % n, ex = f.xz[j * 2] - f.xz[i * 2], ez = f.xz[j * 2 + 1] - f.xz[i * 2 + 1], l = Math.hypot(ex, ez); if (l > best) { best = l; lx = ex / l; lz = ez / l; } }
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (let i = 0; i < n; i++) { x0 = Math.min(x0, f.xz[i * 2]); x1 = Math.max(x1, f.xz[i * 2]); z0 = Math.min(z0, f.xz[i * 2 + 1]); z1 = Math.max(z1, f.xz[i * 2 + 1]); }
+        const place = (half) => {
+          for (let t = 0; t < 14; t++) {
+            const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0);
+            if (insideRings(x, z, rings) && edgeDistance(x, z, rings) > half + 1.1) return [x, z];
+          }
+          return null;
+        };
+        if (f.area > 140 && rnd() < 0.7) { // stair / lift housing
+          const hx = 1.6 + rnd() * 1.2, hz = 1.4 + rnd() * 0.8, p = place(Math.hypot(hx, hz));
+          if (p) box(p[0], p[1], y, y + 2.7 + rnd() * 0.8, hx, hz, lx, lz, wallCol, wallLayer);
+        }
+        const count = Math.min(8, Math.floor(f.area / 90) + 1);
+        for (let e = 0; e < count; e++) {
+          const type = rnd();
+          if (type < 0.55) { // a row of condensers on a low steel base
+            const units = 1 + Math.floor(rnd() * 4), p = place(units * 0.6 + 0.3);
+            if (p) {
+              box(p[0], p[1], y, y + 0.12, units * 0.6 + 0.1, 0.32, lx, lz, dark, WALL.SIDING);
+              for (let u = 0; u < units; u++) { const off = (u - (units - 1) / 2) * 1.15; box(p[0] + lx * off, p[1] + lz * off, y + 0.12, y + 0.95, 0.46, 0.22, lx, lz, metal, WALL.SIDING); }
+            }
+          } else if (type < 0.75) { // water tank on a frame
+            const p = place(1.4);
+            if (p) { box(p[0], p[1], y + 0.8, y + 2.9, 1.05, 1.05, lx, lz, tankCol, WALL.PLASTER); box(p[0], p[1], y, y + 0.8, 0.85, 0.85, lx, lz, dark, WALL.SIDING); }
+          } else { // ducts, vents, a plant enclosure
+            const hx = 0.6 + rnd() * 1.6, hz = 0.4 + rnd() * 0.6, p = place(Math.hypot(hx, hz));
+            if (p) box(p[0], p[1], y, y + 0.6 + rnd() * 1.2, hx, hz, lx, lz, lin([0.58, 0.59, 0.6]), WALL.SIDING);
+          }
+        }
+      }
     };
 
     // ---- LOD2: PLATEAU's own walls and roof planes replace everything generated below
@@ -383,6 +459,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
         ends.push(pos.length / 3);
         return;
       }
+      const flats = []; // RAINBOUND: the flat parts of the roof, to furnish below
       for (const { roof: isRoof, rings, uv } of b.surfaces) {
         // Newell normal of the outline; CityGML surfaces face outwards
         const o = rings[0], n = o.length / 3;
@@ -394,6 +471,11 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
         const nl = Math.hypot(nx, ny, nz);
         if (nl < 1e-6) continue;
         nx /= nl; ny /= nl; nz /= nl;
+        if (isRoof && ny > 0.985 && n >= 3) {
+          const xz = new Float32Array(n * 2); let ys = 0;
+          for (let i = 0; i < n; i++) { xz[i * 2] = o[i * 3]; xz[i * 2 + 1] = o[i * 3 + 2]; ys += o[i * 3 + 1]; }
+          flats.push({ y: ys / n, xz, area: Math.abs(ringArea(xz)) });
+        }
         const steep = Math.abs(ny) < 0.5;
         // 2D frame for triangulation: (along the wall, height) for walls, the ground plan for roofs
         const hl = Math.hypot(nx, nz) || 1, tx = nz / hl, tz = -nx / hl;
@@ -434,6 +516,9 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
           pu = pv = -1;
         }
       }
+      collide = true;
+      furnishRoofs(flats);
+      collide = false;
       ends.push(pos.length / 3);
       return;
     }
@@ -461,6 +546,8 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
           vtx(x1, yT, z1, nrm, wallCol, bays, vT, KIND.WALL, bay, wallLayer);
           vtx(x0, yT, z0, nrm, wallCol, 0, vT, KIND.WALL, bay, wallLayer);
           if (parapet) quad([x0, wallTop, z0], [x1, wallTop, z1], [x1, yT, z1], [x0, yT, z0], [dz, 0, -dx], inner, KIND.SOLID, wallLayer);
+          // (RAINBOUND: the parapet stops a walker on the roof; a thin solid just inside the outline)
+          if (parapet >= 0.5 && r === rings[0]) solid((x0 + x1) / 2 + dz * 0.08, (z0 + z1) / 2 - dx * 0.08, wallTop - 0.05, yT, len / 2, 0.08, dx, dz);
           if (len > longest.len) longest = { len, dx, dz };
           if (r === rings[0] && len >= 3.5) fronts.push({ x0, z0, len, dx, dz, nrm });
         }
@@ -494,6 +581,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
       }
     }
 
+    collide = true; // (everything on the roof below is solid)
     // ---- rooftop equipment on flat roofs: stair/lift housing, air conditioners, tanks, ducts
     if (!roof && area > 70 && b.height > 7) {
       const rings = b.polygons[0];
@@ -530,6 +618,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
       }
     }
 
+    collide = false;
     // ---- balconies on the sunny (or longest) side of apartment blocks
     if ((cat === CAT.APARTMENT || cat === CAT.MIXED) && floors >= 2 && fronts.length) {
       const score = (f) => f.len * (0.65 + 0.35 * f.nrm[2]);
@@ -556,7 +645,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
     ends.push(pos.length / 3);
   });
   return {
-    position: pos.done(), normal: nor.done(), color: col.done(), aFacade: fac.done(), aBldg: bld.done(), aPhoto: pho.done(), aMark: mrk.done(),
+    position: pos.done(), normal: nor.done(), color: col.done(), aFacade: fac.done(), aBldg: bld.done(), aPhoto: pho.done(), aMark: mrk.done(), solids: solids.done(),
     // first vertex index after each building (for picking: vertex -> building)
     ends: ends.done(), triangles: pos.length / 9,
     photo: { position: photo.pos.done(), normal: photo.nor.done(), uv: photo.uv.done(), aMark: photo.mark.done() },

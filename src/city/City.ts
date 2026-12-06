@@ -14,6 +14,7 @@ export interface CityQuality {
   waterMirror: boolean;     // rivers and ponds mirror the city (draws the city twice)
   viewRadius: number;       // m of tiles kept around the player
   cars: number;
+  people?: number;          // pavement crowd, 0..1
   antialias: 'off' | 'smaa' | 'msaa' | 'both';
 }
 

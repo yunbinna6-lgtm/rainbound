@@ -54,14 +54,14 @@ float rbWetRefl = 0.0;`)
     float flatRoof = smoothstep(0.9, 0.98, vRbNormal.y);
     if (uWet > 0.001) {
       float field = rbNoise(wp * 0.15) * 0.6 + rbNoise(wp * 0.5 + 3.0) * 0.4;
-      float puddle = smoothstep(0.72 - 0.2 * uWet, 0.77 - 0.18 * uWet, field) * smoothstep(0.35, 0.9, uWet) * flatRoof;
+      float puddle = smoothstep(0.77 - 0.14 * uWet, 0.82 - 0.12 * uWet, field) * smoothstep(0.35, 0.9, uWet) * flatRoof;
       diffuseColor.rgb *= mix(1.0, 0.5, uWet);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.65, puddle);
-      rbWetRefl = (0.15 * uWet + 0.55 * puddle) * uWetReflect * flatRoof;
+      rbWetRefl = (0.08 * uWet + 0.45 * puddle) * uWetReflect * flatRoof;
     }
   }`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-  roughnessFactor = mix(roughnessFactor, 0.25, uWet * 0.9);
+  roughnessFactor = mix(roughnessFactor, 0.34, uWet * 0.85);
   roughnessFactor = mix(roughnessFactor, 0.03, rbWetRefl * 1.6);`)
     .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 1.0 - rbWetRefl;');
 }

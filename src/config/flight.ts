@@ -64,14 +64,37 @@ export const FLIGHT = {
   groundAccel: 14,
   gravity: 18,
   jumpSpeed: 5.2,
+  /** the crouch before a take-off (s) */
+  takeoffPrep: 0.4,
   /** pressing F on the ground: take off with this upward speed */
   takeoffSpeed: 4.2,
   /** flying into the ground slower than this lands softly (m/s) */
   landSpeed: 5.5,
 
+  /** speed curve (s): how long the speed takes to gather, to ease off with input, to glide out without it, to brake */
+  speedUpTime: 0.9,
+  speedDownTime: 0.8,
+  glideTime: 1.8,
+  brakeTime: 0.55,
+  /** turning: angular velocity of the direction of travel at rest and at top speed (rad/s), gain and smoothing */
+  turnRateSlow: 3.2,
+  turnRateFast: 1.25,
+  turnGain: 2.4,
+  turnResponse: 4.5,
+  /** how strongly looking up or down steers forward flight */
+  pitchSteer: 0.6,
+
   /** visual body attitude */
-  bankPerTurn: 0.55, // radians of bank per rad/s of turn rate
-  maxBank: 0.75,
+  /** share of the coordinated-turn bank angle the body takes (1 = a bird's) */
+  bankAmount: 0.85,
+  maxBank: 0.8,
+  bankRate: 3.5,
+  /** body pitch per m/s² of acceleration along the path (rad), and its limits */
+  accelLean: 0.06,
+  maxAccelLean: 0.15,
+  maxDecelLift: 0.45,
+  /** how much of the flight path angle the body follows (1 = lies exactly along it) */
+  climbFollow: 0.75,
   /** pitch of the body when cruising: 0 = upright, PI/2 = horizontal */
   cruisePitch: 1.33,
   hoverPitch: 0.12,
@@ -86,30 +109,53 @@ export const FLIGHT = {
 };
 
 export const CAMERA = {
-  distance: 6.2,
-  minDistance: 2.6,
+  /** default distance (m); the actual one follows speed, see below */
+  distance: 5,
+  minDistance: 2.2,
   maxDistance: 16,
-  /** height of the look-at point above the body's origin (m) */
+  /** look-at height above the feet on the ground (m) */
   targetHeight: 1.25,
-  /** camera sits this much above the line of the look-at point (m) */
+  /** camera height above the look-at point on the ground (m) */
   lift: 0.9,
-  baseFov: 58,
-  /** extra field of view at top speed (degrees) */
-  speedFov: 9,
-  /** position follow stiffness (1/s): lower = more lag */
-  followRate: 7.5,
-  /** how fast the yaw swings round behind the direction of flight when the mouse rests (1/s) */
-  autoYawRate: 0.9,
-  /** seconds after the last mouse move before the camera recentres */
-  autoYawDelay: 2.2,
+  /** flight: distance hovering and at top speed; height above the body's centre */
+  hoverDistance: 4.4,
+  fastDistance: 6.0,
+  hoverHeight: 1.1,
+  fastHeight: 1.8,
+  groundDistance: 4.2,
+  restDistance: 3.9,
+  /** m of extra distance per m/s² of acceleration (stretch when gathering speed, close in when braking) */
+  accelStretch: 0.12,
+  /** seconds ahead along the motion the camera looks */
+  lookAhead: 0.22,
+  /** spring time of following the body: hovering (floaty) and at speed (tight) */
+  followTimeSlow: 0.32,
+  followTimeFast: 0.1,
+  /** in flight the view sits a little to one side (m at top speed): the lying body reads in profile, the way ahead stays open */
+  flightSide: 0.75,
+  /** m the view swings to the outside of a turn per rad/s of turn */
+  turnSwing: 1.1,
+  /** the look point sits this far above the body's centre: the body is a little below the middle of the frame */
+  composeUp: 0.55,
+  /** vertical field of view: at rest and at top speed (degrees) */
+  baseFov: 60,
+  maxFov: 75,
+  /** follow mode: how fast the yaw swings behind the flight when the mouse rests (1/s), after how long (s) */
+  autoYawRate: 1.6,
+  autoYawDelay: 0.9,
+  /** the pitch the follow mode settles to (rad, > 0 looks down) */
+  cruisePitch: 0.27,
   /** pitch limits (rad, positive looks down) */
   minPitch: -1.1,
   maxPitch: 1.35,
   mouseSensitivity: 0.0022,
   /** collision margin from walls (m) */
   wallMargin: 0.35,
-  /** speed of the zoom (1/s) */
-  zoomRate: 6,
+  /** when the free boom is shorter than this (m), the view tries to rise over the obstacle by these extra pitches (rad) */
+  avoidBelow: 2.6,
+  avoidSteps: [0.25, 0.5, 0.8, 1.1],
+  /** speed of the distance changes (1/s) */
+  zoomRate: 2.2,
 };
 
 export type FlightConfig = typeof FLIGHT;

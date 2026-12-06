@@ -363,7 +363,7 @@ export class Atmosphere {
     const height = THREE.MathUtils.radToDeg(Math.asin(sun.y)), low = 1 - THREE.MathUtils.smoothstep(height, 2, 14), night = 1 - THREE.MathUtils.smoothstep(height, -12, -3);
     this.cloudAmbient.value.set(1, 0.8, 0.72).lerp(CLOUD_NIGHT, night).multiplyScalar(low * THREE.MathUtils.lerp(CLOUD_GLOW, CLOUD_GLOW * 0.07, night));
     // RAINBOUND: the city's own light on the clouds from below, by night (sodium-orange and white LED, mixed)
-    this.cloudAmbient.value.add(new THREE.Vector3(0.62, 0.5, 0.42).multiplyScalar((this.cityGlow ?? 0) * night * 0.22));
+    this.cloudAmbient.value.add(new THREE.Vector3(0.5, 0.46, 0.44).multiplyScalar((this.cityGlow ?? 0) * night * 0.22));
     return { sun, moon: this.moon.clone().applyMatrix3(toWorld), sunECEF: this.sun };
   }
 

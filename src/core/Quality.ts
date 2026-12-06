@@ -7,11 +7,11 @@ export type QualityName = 'low' | 'medium' | 'high' | 'ultra';
 export const QUALITY_NAMES: QualityName[] = ['low', 'medium', 'high', 'ultra'];
 export const QUALITY_LABELS: Record<QualityName, string> = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 
-export const PRESETS: Record<QualityName, CityQuality & { rain: number }> = {
-  low: { pixelRatio: 0.85, shadows: 1024, clouds: 'low', ao: false, reflections: false, waterMirror: false, viewRadius: 600, cars: 120, antialias: 'smaa', rain: 0.7 },
-  medium: { pixelRatio: 1, shadows: 2048, clouds: 'medium', ao: true, reflections: true, waterMirror: false, viewRadius: 750, cars: 260, antialias: 'smaa', rain: 0.85 },
-  high: { pixelRatio: 1.35, shadows: 2048, clouds: 'high', ao: true, reflections: true, waterMirror: true, viewRadius: 900, cars: 450, antialias: 'smaa', rain: 1 },
-  ultra: { pixelRatio: 2, shadows: 4096, clouds: 'ultra', ao: true, reflections: true, waterMirror: true, viewRadius: 1200, cars: 700, antialias: 'smaa', rain: 1 },
+export const PRESETS: Record<QualityName, CityQuality & { rain: number; people: number }> = {
+  low: { pixelRatio: 0.85, shadows: 1024, clouds: 'low', ao: false, reflections: false, waterMirror: false, viewRadius: 600, cars: 120, people: 0.4, antialias: 'smaa', rain: 0.6 },
+  medium: { pixelRatio: 1, shadows: 2048, clouds: 'medium', ao: true, reflections: true, waterMirror: false, viewRadius: 750, cars: 260, people: 0.7, antialias: 'smaa', rain: 0.8 },
+  high: { pixelRatio: 1.35, shadows: 2048, clouds: 'high', ao: true, reflections: true, waterMirror: true, viewRadius: 900, cars: 450, people: 1, antialias: 'smaa', rain: 1 },
+  ultra: { pixelRatio: 2, shadows: 4096, clouds: 'ultra', ao: true, reflections: true, waterMirror: true, viewRadius: 1200, cars: 700, people: 1, antialias: 'smaa', rain: 1 },
 };
 
 /** A first guess from what the browser tells us about the machine. */

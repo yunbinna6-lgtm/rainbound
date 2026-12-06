@@ -55,9 +55,9 @@ Legend: ✅ done and verified · 🟡 done, needs tuning on real hardware · ⬜
 
 ## Phase 8 — optimisation, tests, deployment ✅ 🟡
 - Quality presets Low / Medium / High / Ultra + automatic stepping by measured frame rate; first guess from the GPU name.
-- Tests: `npm test` (19 unit tests), `npm run typecheck`, `npm run build`, `node tools/smoke.mjs` (end-to-end in
+- Tests: `npm test` (25 unit tests), `npm run typecheck`, `npm run build`, `node tools/smoke.mjs` (end-to-end in
   headless Chrome: rooftop spawn, walk, take-off, climb, flight, hover, landing, sit, lie, storm climb above the
-  clouds, clear-weather ceiling, wall collision), `node tools/visual.mjs` (screenshots of set scenes).
+  clouds, clear-weather ceiling, wall collision), `node tools/scenes.mjs` (screenshots of set scenes).
 - Vercel: `vercel.json` (Vite, `dist`, cache headers). Static only; no server, no keys.
 - 🟡 **Frame rate on Apple Silicon has not been measured**: the build machine renders in software. Expect Medium
   or High to be the comfortable preset on M1/M2 at ~1.0–1.35 pixel ratio; Auto steps down below 40 fps.
@@ -65,8 +65,30 @@ Legend: ✅ done and verified · 🟡 done, needs tuning on real hardware · ⬜
 ## Known gaps and next steps
 - ⬜ Shibuya (Scramble Crossing, big screens) as a second area — `npm run fetch-city -- shibuya`, then an area switch.
 - ⬜ A river with bridges in view (Shinjuku has Shinjuku Gyoen's ponds but no river); Chuo area has canals.
-- ⬜ Rooftop furniture (railings, water tanks, AC units) on LOD2 photo roofs — generated facades already have them.
 - ⬜ Rooftop edge sitting (legs over the edge) and a few idle gestures while resting.
 - ⬜ Splashes on the ground around the player; drops running down window glass.
 - ⬜ Gamepad support; key remapping UI (bindings live in `src/core/Input.ts`).
 - ⬜ The 5.5 MB main bundle (ez-tree embeds its bark textures): split or lazy-load.
+
+---
+
+# RAINBOUND 2.0 (branch `feat/rainbound-2.0`)
+
+Goal: not more features — the feel of flying, the camera, the character, the city's look and life. Report with
+diagnosis, changes, before/after scenes and measurements: [`docs/2.0/REPORT.md`](2.0/REPORT.md).
+
+- ✅ A. Baseline: 10 scenes captured from 1.0 (`docs/2.0/baseline`), cost measured, causes written down.
+- ✅ B. Flight model (separate speed/direction easing, inertial turns, coordinated bank, attitude from climb and
+  acceleration, take-off crouch, landing flare), free look, cinematic spring camera (4.4–6 m, 60–75°, side offset).
+- ✅ C. Mixamo character Ch20 + 14 mocap clips (owner's choice); runtime retargeting; motion-aware flight poses.
+- ✅ D. Rooftop fences/condensers/tanks/housings on LOD2 roofs, facade ageing, recessed windows, filmic grade.
+- ✅ E. Pedestrians with umbrellas (instanced, road graph).
+- ✅ F. World-space rain with splashes, soft cloud base, break-through light swell, clear air above the deck,
+  wind panning and building pass-by sound, warmer pad.
+- ✅ G. Per-feature graphics settings + 30 fps cinematic cap; unit tests (22), smoke test, scenes, video.
+- ✅ H. Release 2.0.0: body kept crisp over the clouds (`ForegroundPass`), solid rooftop fences/parapets/equipment,
+  camera lifts over walls after take-off, cleanup. Tag `v2.0.0`; the 1.0 main is kept as tag `v1.0.0`.
+- 🟡 Real-GPU frame rates and the sound mix are unverified on this machine (see the report).
+- 🟡 The Mixamo GLBs are in a public repository and served as files by the site: see `LICENSES.md`.
+- ⬜ Next: foreground pass for the body in front of clouds; collision for rooftop props; closer-range pedestrians;
+  foot IK; edge sitting with legs over the roof edge.

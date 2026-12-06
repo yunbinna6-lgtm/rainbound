@@ -8,6 +8,9 @@
 //   music     a slow generative piano over a soft pad, brighter above the clouds
 
 export interface AudioScene {
+  turn?: number;         // -1..1 (left +)
+  /** how close walls are on the left and right (0 far .. 1 brushing past), for the rush of passing buildings */
+  wallLeft?: number; wallRight?: number;
   rain: number;          // 0..1 precipitation at the listener (0 above the clouds)
   speed: number;         // m/s
   maxSpeed: number;
@@ -65,7 +68,10 @@ export class AudioEngine {
     const windBand = ctx.createBiquadFilter(); windBand.type = 'bandpass'; windBand.frequency.value = 400; windBand.Q.value = 0.9;
     this.nodes.windBand = windBand;
     this.nodes.wind = this.loop('pink', [], windBand);
-    windBand.connect(this.ambience);
+    // the wind is panned by the turn (the air comes round the outside of it)
+    const windPan = ctx.createStereoPanner();
+    this.windPan = windPan;
+    windBand.connect(windPan).connect(this.ambience);
     this.nodes.windLow = this.loop('brown', [['lowpass', 220, 0.7]], this.ambience);
     // ---- city hum
     this.nodes.city = this.loop('brown', [['lowpass', 260, 0.6], ['highpass', 40, 0.5]], this.ambience);
@@ -129,8 +135,9 @@ export class AudioEngine {
     g.connect(lp).connect(this.music); lp.connect(this.reverb);
     this.padOscs = [];
     for (let i = 0; i < 4; i++) {
-      const o = ctx.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine';
-      const og = ctx.createGain(); og.gain.value = 0.12;
+      // two slightly detuned saws per voice, softened by the low-pass: a string pad rather than a test tone
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = -6 + 4 * i;
+      const og = ctx.createGain(); og.gain.value = 0.045;
       o.connect(og).connect(g); o.start();
       this.padOscs.push(o);
     }
@@ -139,6 +146,8 @@ export class AudioEngine {
   }
   private padOscs: OscillatorNode[] = [];
   private padFilter!: BiquadFilterNode;
+  private windPan!: StereoPannerNode;
+  private passTimer = 0;
 
   setVolumes(music: number, ambience: number) {
     this.musicVolume = music; this.ambienceVolume = ambience;
@@ -174,6 +183,16 @@ export class AudioEngine {
     this.set('wind', (0.02 + 0.5 * v * v + 0.06 * s.storm * gust + 0.04 * s.aboveClouds) * (s.resting ? 0.6 : 1), 0.25);
     (this.nodes.windBand as BiquadFilterNode).frequency.setTargetAtTime(280 + 1400 * v + 200 * gust, t, 0.3);
     this.set('windLow', 0.1 * v + 0.05 * s.storm * gust, 0.3);
+    this.windPan.pan.setTargetAtTime(-(s.turn ?? 0) * 0.45, t, 0.3);
+    // passing close to a building: a rush of air on that side, rising and falling with the gap
+    this.passTimer -= dt;
+    const near = Math.max(s.wallLeft ?? 0, s.wallRight ?? 0);
+    if (this.passTimer < 0 && near > 0.35 && v > 0.25) {
+      this.passTimer = 0.45 + Math.random() * 0.3;
+      const side = (s.wallLeft ?? 0) > (s.wallRight ?? 0) ? -0.8 : 0.8, at = t + 0.01, dur = 0.9;
+      const b = this.burst('pink', at, dur, 0, ['bandpass', 700 + 900 * v, 1.2], 300, side);
+      b.g.gain.linearRampToValueAtTime(0.09 * near * v, at + 0.3); b.g.gain.exponentialRampToValueAtTime(0.0001, at + dur); b.start();
+    }
     // the city fades as one rises and is gone above the clouds
     const cityNear = 1 / (1 + s.altitude / 120);
     this.set('city', (0.05 + 0.1 * cityNear) * below * (1 - 0.5 * s.inCloud), 1);

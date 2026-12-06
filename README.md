@@ -24,6 +24,7 @@ around (Esc releases it and pauses).
 |---|---|
 | W A S D | walk · fly |
 | Mouse | look · steer (looking down while flying forward dives) |
+| Right mouse / Alt (hold) | free look: look around, the flight keeps its course |
 | Space | climb (on the ground: jump) |
 | Ctrl | descend |
 | Shift | boost · run |
@@ -49,7 +50,8 @@ npm run typecheck
 npm test                       # unit tests (collision, weather & flight power, player physics)
 npm run build                  # → dist/
 node tools/smoke.mjs           # end-to-end in headless Chrome (needs `npm run dev` running)
-node tools/visual.mjs          # screenshots of set scenes → screenshots/
+node tools/scenes.mjs <url> <prefix>   # the 10 comparison scenes as screenshots
+node tools/video.mjs <url> <out.mp4>    # a flight video from real frames (fixed time step)
 ```
 
 **Vercel**: import the repository; the settings come from `vercel.json` (framework Vite, build `npm run build`,
