@@ -394,10 +394,10 @@ if (uWet > 0.001) {
   if (up > 0.0) {
     vec2 wp = vWPos.xz;
     float field = vnoise(wp * 0.15) * 0.6 + vnoise(wp * 0.5 + 3.0) * 0.4;
-    float puddle = smoothstep(0.72 - 0.2 * uWet, 0.77 - 0.18 * uWet, field) * smoothstep(0.35, 0.9, uWet) * up;
+    float puddle = smoothstep(0.77 - 0.14 * uWet, 0.82 - 0.12 * uWet, field) * smoothstep(0.35, 0.9, uWet) * up;
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.65, puddle);
     gRough = mix(gRough, 0.03, puddle);
-    gRoofWet = (0.15 * uWet + 0.55 * puddle) * uWetReflect * up;
+    gRoofWet = (0.08 * uWet + 0.45 * puddle) * uWetReflect * up;
   }
 }
 `;
@@ -679,12 +679,12 @@ const GROUND_MAIN = /* glsl */ `
     float soak = layer > 1.5 && layer < 2.5 ? 0.45 : 1.0;                 // grass takes the water in
     float field = vnoise(wp * 0.09) * 0.6 + vnoise(wp * 0.31 + 7.0) * 0.3 + vnoise(wp * 1.7 + 3.0) * 0.1;
     float flatGround = smoothstep(0.92, 0.99, gN.y);
-    float puddle = smoothstep(0.74 - 0.22 * uWet, 0.79 - 0.2 * uWet, field) * smoothstep(0.35, 0.9, uWet) * flatGround * soak;
+    float puddle = smoothstep(0.78 - 0.14 * uWet, 0.83 - 0.12 * uWet, field) * smoothstep(0.35, 0.9, uWet) * flatGround * soak;
     float wet = uWet * soak;
     diffuseColor.rgb *= mix(1.0, 0.42, wet);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6, puddle);
-    gRough = mix(gRough, 0.22, wet * 0.9);
-    gRough = mix(gRough, 0.02, puddle);
+    gRough = mix(gRough, 0.32, wet * 0.85);
+    gRough = mix(gRough, 0.04, puddle);
     gNm = normalize(mix(gNm, vec3(0.0, 0.0, 1.0), max(0.55 * wet, puddle)));
     if (uRain > 0.01) {
       // drops: one ring per 0.6 m cell, each on its own clock
@@ -700,7 +700,7 @@ const GROUND_MAIN = /* glsl */ `
       gNm.xy += ringN * (0.25 + 0.75 * puddle) * 0.6 * clamp(30.0 / distance(cameraPosition, vWPos), 0.0, 1.0);
       gNm = normalize(gNm);
     }
-    gWetRefl = (0.18 * wet + 0.55 * puddle) * uWetReflect;
+    gWetRefl = (0.08 * wet + 0.45 * puddle) * uWetReflect;
   }
 }
 `;

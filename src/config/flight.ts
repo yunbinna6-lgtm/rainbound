@@ -122,7 +122,7 @@ export const CAMERA = {
   hoverDistance: 4.4,
   fastDistance: 6.0,
   hoverHeight: 1.1,
-  fastHeight: 1.6,
+  fastHeight: 1.8,
   groundDistance: 4.2,
   restDistance: 3.9,
   /** m of extra distance per m/s² of acceleration (stretch when gathering speed, close in when braking) */
@@ -132,6 +132,8 @@ export const CAMERA = {
   /** spring time of following the body: hovering (floaty) and at speed (tight) */
   followTimeSlow: 0.32,
   followTimeFast: 0.1,
+  /** in flight the view sits a little to one side (m at top speed): the lying body reads in profile, the way ahead stays open */
+  flightSide: 0.75,
   /** m the view swings to the outside of a turn per rad/s of turn */
   turnSwing: 1.1,
   /** the look point sits this far above the body's centre: the body is a little below the middle of the frame */
@@ -143,7 +145,7 @@ export const CAMERA = {
   autoYawRate: 1.6,
   autoYawDelay: 0.9,
   /** the pitch the follow mode settles to (rad, > 0 looks down) */
-  cruisePitch: 0.14,
+  cruisePitch: 0.27,
   /** pitch limits (rad, positive looks down) */
   minPitch: -1.1,
   maxPitch: 1.35,

@@ -128,7 +128,7 @@ export class FlightCamera {
     const wantHeight = (c.resting ? 0.6 : c.flying ? lerp(CAMERA.hoverHeight, CAMERA.fastHeight, spEase) : CAMERA.lift) * mode.height;
     this.height = lerp(this.height, wantHeight, 1 - Math.exp(-dt * 2));
     // in a turn the view swings a little to the outside, showing where the turn goes
-    const wantSide = c.flying ? clamp(-c.yawRate * CAMERA.turnSwing * spEase, -1.4, 1.4) : 0;
+    const wantSide = c.flying ? clamp(-c.yawRate * CAMERA.turnSwing * spEase, -1.4, 1.4) + CAMERA.flightSide * spEase : 0;
     this.side = lerp(this.side, wantSide, 1 - Math.exp(-dt * 1.6));
 
     // ---- place the camera on its orbit

@@ -24,6 +24,7 @@ around (Esc releases it and pauses).
 |---|---|
 | W A S D | walk · fly |
 | Mouse | look · steer (looking down while flying forward dives) |
+| Right mouse / Alt (hold) | free look: look around, the flight keeps its course |
 | Space | climb (on the ground: jump) |
 | Ctrl | descend |
 | Shift | boost · run |
