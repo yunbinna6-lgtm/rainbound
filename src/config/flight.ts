@@ -65,7 +65,7 @@ export const FLIGHT = {
   gravity: 18,
   jumpSpeed: 5.2,
   /** the crouch before a take-off (s) */
-  takeoffPrep: 0.32,
+  takeoffPrep: 0.4,
   /** pressing F on the ground: take off with this upward speed */
   takeoffSpeed: 4.2,
   /** flying into the ground slower than this lands softly (m/s) */

@@ -6,3 +6,5 @@ dist/
 tools/.cache/
 test-results/
 screenshots/
+# Mixamo FBX sources are never committed (tools/build-mixamo.mjs reads them from outside the repo)
+*.fbx

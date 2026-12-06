@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CityWorld } from '../city/CityWorld';
 import { Character } from '../character/Character';
+import { MIXAMO, MAKEHUMAN, MAKEHUMAN_BASIC } from '../character/profiles';
 import { Player, type PlayerInput } from '../player/Player';
 import { FlightCamera } from '../camera/FlightCamera';
 import { Weather, labelFor } from '../weather/Weather';
@@ -21,7 +22,7 @@ const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp, smooth = THREE
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly city: CityWorld;
-  readonly character = new Character();
+  character = new Character(MIXAMO);
   player!: Player;
   cam!: FlightCamera;
   readonly weather = new Weather();
@@ -54,6 +55,7 @@ export class Game {
   /** the moment of breaking through the cloud tops (1 → 0) */
   private swell = 0;
   private walls = { l: 0, r: 0, t: 0 };
+  private hoverBlend = 0;
 
   constructor(container: HTMLElement) {
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -95,7 +97,17 @@ export class Game {
     Object.assign(s, { rain: 0.66, cover: 0.92, wet: 0.85, storm: 0.4 });
     this.weather.power = 0.62;
     this.ui.progress(0.82, 'character');
-    await this.character.load('models/hero.glb');
+    // the player's character (Mixamo Ch20 with its animations); if that file is missing, the CC0 model with the
+    // same animations retargeted; failing that, the CC0 model with its own clips
+    for (const prof of [MIXAMO, MAKEHUMAN, MAKEHUMAN_BASIC]) {
+      try {
+        const ch = new Character(prof);
+        await ch.load();
+        if (prof.animations) await ch.useAnimations(prof.animations.url, prof.animations.rig);
+        this.character = ch;
+        break;
+      } catch (e) { console.warn(`character ${prof.name} not loaded:`, e); }
+    }
     city.scene.add(this.character.root);
     // stream the city round the spawn point and find a rooftop there
     this.ui.progress(0.85, 'city tiles');
@@ -349,7 +361,8 @@ export class Game {
         this.audio.cue('takeoff');
         if (!this.hints.flown) { this.hints.flown = true; this.ui.hint('<kbd>Space</kbd> 상승 · <kbd>Ctrl</kbd> 하강 · <kbd>Shift</kbd> 가속 · 마우스로 방향', 8); }
       }
-      if (e === 'land') { this.audio.cue('land'); this.landT = 0; }
+      if (e === 'land') { this.audio.cue('land'); this.landT = 0; const c = this.character.profile.clips; if (c.land) this.character.playOnce(c.land, this.character.profile.landAt ?? 0); }
+      if (e === 'takeoff-prep') { const c = this.character.profile.clips; if (c.jump) this.character.playOnce(c.jump, 0.05); }
       if (e === 'bump') this.audio.cue('bump');
       if ((e.endsWith('>sit') || e.endsWith('>lie')) && !this.hints.rested) { this.hints.rested = true; this.ui.hint('감상 모드 · 아무 이동 키나 <kbd>F</kbd>로 일어납니다', 5); }
     }
@@ -358,7 +371,7 @@ export class Game {
 
   /** The character model follows the body: position, facing, lean, bank, and the pose for the state. */
   private posePlayer(dt: number) {
-    const ch = this.character, p = this.player;
+    const ch = this.character, p = this.player, prof = ch.profile, C = prof.clips;
     if (!p) return;
     ch.root.position.copy(p.position);
     ch.root.rotation.set(0, p.heading, 0);
@@ -366,22 +379,28 @@ export class Game {
     this.restBlend = lerp(this.restBlend, resting, 1 - Math.exp(-dt * 2.6));
     this.lieBlend = lerp(this.lieBlend, lying, 1 - Math.exp(-dt * 2.2));
     this.landT += dt;
-    const pitch = lerp(p.pitch, -Math.PI / 2, this.lieBlend);
-    ch.pivot.rotation.set(pitch, p.bank * Math.sin(pitch), p.bank * Math.cos(pitch), 'XYZ');
-    // crouching (before a take-off, at a touchdown) lowers the hips; sitting puts them on the floor; lying lays the back down
-    const prep = p.state === 'takeoff' ? THREE.MathUtils.smoothstep(p.stateTime, 0, FLIGHT.takeoffPrep * 0.7) : 0;
-    const dip = Math.max(0, 1 - this.landT / 0.55) * THREE.MathUtils.clamp(p.landingSpeed / 4, 0.35, 1);
-    const crouch = Math.max(prep, Math.sin(Math.min(1, this.landT / 0.55) * Math.PI) * dip);
-    ch.pivot.position.y = ch.hips - 0.32 * crouch + (0.13 - ch.hips) * this.restBlend * (1 - this.lieBlend) + (0.12 - ch.hips) * this.lieBlend;
     const hv = p.horizontalSpeed, ab = this.weather.ability();
+    const s = p.flying ? THREE.MathUtils.clamp((hv - FLIGHT.hoverSpeed) / Math.max(1, ab.cruiseSpeed - FLIGHT.hoverSpeed), 0, 1) : 0;
+    this.hoverBlend = lerp(this.hoverBlend, p.flying && ch.hasClip(C.hover) ? 1 - s : 0, 1 - Math.exp(-dt * 3));
+    // attitude: the lying body is turned down onto its back unless its clip lies down by itself
+    const pitch = prof.lieFromClip ? p.pitch * (1 - this.lieBlend) : lerp(p.pitch, -Math.PI / 2, this.lieBlend);
+    ch.pivot.rotation.set(pitch, p.bank * Math.sin(pitch), p.bank * Math.cos(pitch), 'XYZ');
+    // crouching (before a take-off, at a touchdown) lowers the hips — unless a clip does it; sitting and lying
+    // bring the body to the floor, a hover clip that lifts the hips is brought back down
+    const clipCrouch = ch.hasClip(C.jump);
+    const prep = p.state === 'takeoff' && !clipCrouch ? THREE.MathUtils.smoothstep(p.stateTime, 0, FLIGHT.takeoffPrep * 0.7) : 0;
+    const dip = ch.hasClip(C.land) ? 0 : Math.max(0, 1 - this.landT / 0.55) * THREE.MathUtils.clamp(p.landingSpeed / 4, 0.35, 1);
+    const crouch = Math.max(prep, Math.sin(Math.min(1, this.landT / 0.55) * Math.PI) * dip);
+    const o = prof.offsets;
+    const sitDrop = prof.sitUpperFromClip ? o.sit : 0.13 - ch.hips, lieDrop = prof.lieFromClip ? o.lie : 0.12 - ch.hips;
+    ch.pivot.position.y = ch.hips - 0.32 * crouch + sitDrop * this.restBlend * (1 - this.lieBlend) + lieDrop * this.lieBlend + o.hover * this.hoverBlend;
     if (p.flying) {
-      const s = THREE.MathUtils.clamp((hv - FLIGHT.hoverSpeed) / Math.max(1, ab.cruiseSpeed - FLIGHT.hoverSpeed), 0, 1);
       const boost = THREE.MathUtils.clamp((hv - ab.cruiseSpeed) / Math.max(1, ab.maxSpeed - ab.cruiseSpeed), 0, 1);
-      // coming in to land: the legs reach down in the last few metres
       const flare = p.state === 'landing' ? 1 - THREE.MathUtils.smoothstep(p.altitudeAboveGround, 1.2, 6) : 0;
-      const fly = s * (1 - boost);
-      ch.setPoses({ hover: (1 - s) * (1 - flare), fly: fly * (1 - flare), glide: s * boost * (1 - flare), flare });
-      ch.setClips({ idle: 1 });
+      // slow: the floating clip (mocap) or the procedural hover; faster: the flight poses
+      const hoverPose = ch.hasClip(C.hover) ? 0 : (1 - s);
+      ch.setPoses({ hover: hoverPose * (1 - flare), fly: s * (1 - boost) * (1 - flare), glide: s * boost * (1 - flare), flare });
+      ch.setClips(ch.hasClip(C.hover) ? { [C.hover!]: 1 } : { [C.idle]: 1 });
       ch.setPoseParams({
         turn: THREE.MathUtils.clamp(p.yawRate / 1.2, -1, 1),
         climb: THREE.MathUtils.clamp(p.climbAngle / 0.8, -1, 1),
@@ -390,18 +409,35 @@ export class Game {
         speed: THREE.MathUtils.clamp(p.speed / Math.max(1, ab.maxSpeed), 0, 1),
         rise: THREE.MathUtils.clamp(p.velocity.y / 4, -1, 1) * (1 - s),
       });
-      ch.poseRate = 4;
-    } else if (p.state === 'takeoff') { ch.setPoses({ crouch: 1 }); ch.poseRate = 10; }
-    else if (p.state === 'sit') { ch.setPoses({ sit: 1 }); ch.poseRate = 2.2; }
-    else if (p.state === 'lie') { ch.setPoses({ lie: 1 }); ch.poseRate = 1.8; }
-    else if (p.state === 'air') { ch.setPoses({}); ch.setClips({ fall: 1 }); ch.poseRate = 4; }
+      ch.poseRate = 3.5;
+    } else if (p.state === 'takeoff') {
+      if (clipCrouch) { ch.setPoses({}); ch.setClips({ [C.jump!]: 1 }); ch.poseRate = 8; }
+      else { ch.setPoses({ crouch: 1 }); ch.poseRate = 10; }
+    } else if (p.state === 'sit') {
+      if (prof.sitUpperFromClip && ch.hasClip(C.sitting)) { ch.setPoses({ sitLegs: 1 }); ch.setClips({ [C.sitting!]: 1 }); }
+      else ch.setPoses({ sit: 1 });
+      ch.poseRate = 2.2;
+    } else if (p.state === 'lie') {
+      if (prof.lieFromClip && ch.hasClip(C.lie)) { ch.setPoses({}); ch.setClips({ [C.lie!]: 1 }); }
+      else ch.setPoses({ lie: 1 });
+      ch.poseRate = 1.8;
+    } else if (p.state === 'air') { ch.setPoses({}); ch.setClips({ [C.fall]: 1 }); ch.poseRate = 4; }
     else {
       ch.setPoses(crouch > 0.02 ? { crouch } : {});
       ch.poseRate = 7;
-      const walk = THREE.MathUtils.clamp(hv / 1.4, 0, 1), run = THREE.MathUtils.clamp((hv - 1.6) / 2.4, 0, 1);
-      ch.setClips({ idle: 1 - walk, walk: walk * (1 - run), run: run });
-      ch.setClipSpeed('walk', THREE.MathUtils.clamp(hv / 1.35, 0.6, 1.6));
-      ch.setClipSpeed('run', THREE.MathUtils.clamp(hv / 3.9, 0.7, 1.4));
+      // just landed: the landing clip, then the walk cycle takes over
+      const landing = ch.hasClip(C.land) && this.landT < 0.7 ? 1 - THREE.MathUtils.smoothstep(this.landT, 0.4, 0.7) : 0;
+      const walk = THREE.MathUtils.clamp(hv / 1.4, 0, 1), run = THREE.MathUtils.clamp((hv - 1.8) / 2.2, 0, 1);
+      const sprint = C.sprint ? THREE.MathUtils.clamp((hv - 4.2) / 1.2, 0, 1) : 0;
+      const idleW = (1 - walk) * (1 - landing);
+      const w: Record<string, number> = { [C.idle]: idleW * 0.6, [C.walk]: walk * (1 - run) * (1 - landing), [C.run]: run * (1 - sprint) * (1 - landing) };
+      if (C.idleAlt && ch.hasClip(C.idleAlt)) w[C.idleAlt] = idleW * 0.4; else w[C.idle] = idleW;
+      if (C.sprint) w[C.sprint] = sprint * (1 - landing);
+      if (landing > 0) w[C.land!] = landing;
+      ch.setClips(w);
+      ch.setClipSpeed(C.walk, THREE.MathUtils.clamp(hv / prof.clipSpeed.walk, 0.6, 1.5));
+      ch.setClipSpeed(C.run, THREE.MathUtils.clamp(hv / prof.clipSpeed.run, 0.7, 1.4));
+      if (C.sprint) ch.setClipSpeed(C.sprint, THREE.MathUtils.clamp(hv / (prof.clipSpeed.sprint ?? 5.5), 0.7, 1.3));
     }
     // the air against the body: its own motion and the wind
     const rel = new THREE.Vector3().copy(this.wind).sub(p.velocity);

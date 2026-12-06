@@ -28,11 +28,15 @@ export const RIG_GAME_ENGINE = rig({
   upperLeg_r: 'thigh_r', lowerLeg_r: 'calf_r', foot_r: 'foot_r', toes_r: 'ball_r',
 });
 
-/** Mixamo naming, for a model brought from there */
-export const RIG_MIXAMO = rig({
-  hips: 'mixamorigHips', spine: 'mixamorigSpine', chest: 'mixamorigSpine1', upperChest: 'mixamorigSpine2', neck: 'mixamorigNeck', head: 'mixamorigHead',
-  shoulder_l: 'mixamorigLeftShoulder', upperArm_l: 'mixamorigLeftArm', lowerArm_l: 'mixamorigLeftForeArm', hand_l: 'mixamorigLeftHand',
-  shoulder_r: 'mixamorigRightShoulder', upperArm_r: 'mixamorigRightArm', lowerArm_r: 'mixamorigRightForeArm', hand_r: 'mixamorigRightHand',
-  upperLeg_l: 'mixamorigLeftUpLeg', lowerLeg_l: 'mixamorigLeftLeg', foot_l: 'mixamorigLeftFoot', toes_l: 'mixamorigLeftToeBase',
-  upperLeg_r: 'mixamorigRightUpLeg', lowerLeg_r: 'mixamorigRightLeg', foot_r: 'mixamorigRightFoot', toes_r: 'mixamorigRightToeBase',
-});
+/** Mixamo naming. three.js drops the ':' from node names, so "mixamorig6:Hips" is found as "mixamorig6Hips". */
+export function mixamoRig(prefix = 'mixamorig') {
+  const m = (n: string) => prefix + n;
+  return rig({
+    hips: m('Hips'), spine: m('Spine'), chest: m('Spine1'), upperChest: m('Spine2'), neck: m('Neck'), head: m('Head'),
+    shoulder_l: m('LeftShoulder'), upperArm_l: m('LeftArm'), lowerArm_l: m('LeftForeArm'), hand_l: m('LeftHand'),
+    shoulder_r: m('RightShoulder'), upperArm_r: m('RightArm'), lowerArm_r: m('RightForeArm'), hand_r: m('RightHand'),
+    upperLeg_l: m('LeftUpLeg'), lowerLeg_l: m('LeftLeg'), foot_l: m('LeftFoot'), toes_l: m('LeftToeBase'),
+    upperLeg_r: m('RightUpLeg'), lowerLeg_r: m('RightLeg'), foot_r: m('RightFoot'), toes_r: m('RightToeBase'),
+  });
+}
+export const RIG_MIXAMO = mixamoRig('mixamorig');

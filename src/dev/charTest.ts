@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Character } from '../character/Character';
+import { PROFILES } from '../character/profiles';
 const p = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -13,12 +14,13 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 
 scene.add(floor);
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
 const views = (p.get('view') || 'side').split(',');
-const ch = new Character();
-await ch.load('models/hero.glb');
+const ch = new Character(PROFILES[(p.get('profile') || 'mixamo') as 'mixamo']);
+await ch.load('/' + ch.profile.url);
+if (ch.profile.animations) await ch.useAnimations('/' + ch.profile.animations.url, ch.profile.animations.rig);
 scene.add(ch.root);
 const pose = p.get('pose') || 'idle';
 if (pose !== 'idle') ch.setPoses({ [pose]: 1 } as any);
-else ch.setClips({ [p.get('clip') || 'idle']: 1 } as any);
+ch.setClips({ [p.get('clip') || 'idle']: 1 } as any);
 ch.pivot.rotation.x = Number(p.get('pitch') || 0);
 ch.pivot.position.y += Number(p.get('dy') || 0);
 for (let i = 0; i < 120; i++) ch.update(1 / 30, new THREE.Vector3(0, 0, Number(p.get('wind') || 0)), 0);

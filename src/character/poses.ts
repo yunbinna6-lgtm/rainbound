@@ -22,8 +22,9 @@ export interface PoseParams {
 }
 export const NO_PARAMS: PoseParams = { turn: 0, climb: 0, brake: 0, push: 0, speed: 0, rise: 0 };
 export type Animated = Vec | ((t: number, q: PoseParams) => Vec);
-export interface PoseDef { aim?: Record<string, Animated>; rotate?: Record<string, Animated> }
-export type PoseName = 'fly' | 'glide' | 'hover' | 'sit' | 'lie' | 'crouch' | 'flare';
+/** keepClip: bones the pose does not name keep what the clip gives them (a partial pose, e.g. legs only) */
+export interface PoseDef { aim?: Record<string, Animated>; rotate?: Record<string, Animated>; keepClip?: boolean }
+export type PoseName = 'fly' | 'glide' | 'hover' | 'sit' | 'sitLegs' | 'lie' | 'crouch' | 'flare';
 
 const breathe = (t: number, a = 0.025) => Math.sin(t * 1.6) * a;
 // a slow, irregular sway (sum of sines): balance corrections that never repeat exactly
@@ -125,6 +126,16 @@ export const POSES: Record<PoseName, PoseDef> = {
       foot_l: [0.05, -0.15, 1], foot_r: [-0.05, -0.2, 1],
       upperArm_l: [0.34, -1, -0.62], upperArm_r: [-0.34, -1, -0.62],
       lowerArm_l: [0.16, -1, -0.32], lowerArm_r: [-0.16, -1, -0.32],
+    },
+  },
+  // Sitting on the roof with the knees up, for a model whose sitting clip is made for a chair: the legs only,
+  // the clip keeps the upper body (its breathing, its hands, its looking about).
+  sitLegs: {
+    keepClip: true,
+    aim: {
+      upperLeg_l: [0.2, 0.32, 1], upperLeg_r: [-0.14, 0.26, 1],
+      lowerLeg_l: [0.06, -1, 0.3], lowerLeg_r: [-0.04, -1, 0.42],
+      foot_l: [0.05, -0.15, 1], foot_r: [-0.05, -0.2, 1],
     },
   },
   // Lying on the back, hands behind the head, one knee up, watching the sky.
