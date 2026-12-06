@@ -31,7 +31,7 @@ export class Game {
   private rain!: RainEffect;
   private auto: AutoQuality;
   private mode: Mode = 'loading';
-  private clock = new THREE.Clock();
+  private last = performance.now();
   spawn = { x: 0, y: 0, z: 0, heading: 0 };
   private titleT = 0;
   private hadLock = false;
@@ -110,7 +110,7 @@ export class Game {
     this.mode = 'title';
     this.ui.progress(1, 'ready');
     this.ui.ready();
-    this.clock.start();
+    this.last = performance.now();
     const loop = () => { this.frame(); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
@@ -165,7 +165,8 @@ export class Game {
 
   // ---------------------------------------------------------------- frame
   private frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.1);
+    const now = performance.now(), dt = Math.min((now - this.last) / 1000, 0.1);
+    this.last = now;
     this.renderer.info.reset();
     this.fps = lerp(this.fps, 1 / Math.max(dt, 1e-3), 0.05);
     if (this.mode === 'title') this.titleFrame(dt);
