@@ -5,16 +5,17 @@ import { Character } from '../character/Character';
 import { Player, type PlayerInput } from '../player/Player';
 import { FlightCamera } from '../camera/FlightCamera';
 import { Weather, labelFor } from '../weather/Weather';
-import { RainEffect } from '../weather/RainEffect';
+import { RainPass } from '../weather/RainPass';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Input } from '../core/Input';
 import { UI } from '../ui/UI';
 import { PRESETS, AutoQuality, guessQuality, type QualityName } from '../core/Quality';
 import { loadSettings, saveSettings, type Settings } from '../core/Settings';
-import { CAMERA, FLIGHT } from '../config/flight';
+import { FLIGHT } from '../config/flight';
 import { findRooftop, SPAWN } from './spawn';
 
 type Mode = 'loading' | 'title' | 'play';
+const _still = new THREE.Vector3();
 const lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep;
 
 export class Game {
@@ -28,7 +29,7 @@ export class Game {
   readonly input: Input;
   readonly ui: UI;
   readonly settings: Settings;
-  private rain!: RainEffect;
+  private rain!: RainPass;
   private auto: AutoQuality;
   private mode: Mode = 'loading';
   private last = performance.now();
@@ -46,6 +47,13 @@ export class Game {
   private hints = { flown: false, boosted: false, rested: false };
   private wind = new THREE.Vector3();
   private rainLight = new THREE.Vector3();
+  /** free look: the steering held while the view roams */
+  private steer = { held: false, yaw: 0, pitch: 0 };
+  /** seconds since the last touchdown (the knees give a little) */
+  private landT = 9;
+  /** the moment of breaking through the cloud tops (1 → 0) */
+  private swell = 0;
+  private walls = { l: 0, r: 0, t: 0 };
 
   constructor(container: HTMLElement) {
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -77,8 +85,8 @@ export class Game {
     const city = this.city;
     await city.load();
     this.applyQuality(this.settings.quality);
-    this.rain = new RainEffect(city.camera);
-    city.addOverlayEffect(this.rain);
+    this.rain = new RainPass(city.camera, 16000);
+    city.addOverlayPass(this.rain);
     this.ui.setCredits('PLATEAU (MLIT) · GSI · © OpenStreetMap contributors · Procedural Tokyo');
     // the weather starts in a steady rain at dusk
     this.weather.set(this.settings.weatherPhase);
@@ -151,21 +159,35 @@ export class Game {
 
   private applySettings(s: Settings) {
     this.auto.enabled = s.autoQuality;
-    if (s.quality !== this.auto.current || !s.autoQuality) { this.auto.current = s.quality; this.applyQuality(s.quality); }
+    this.auto.current = s.quality;
+    this.applyQuality(s.quality, true);
     this.weather.auto = s.weatherAuto;
     this.audio.setVolumes(s.music, s.ambience);
     saveSettings(s);
   }
   private appliedQuality: QualityName | null = null;
-  private applyQuality(q: QualityName) {
-    if (q === this.appliedQuality) return;
+  private applyQuality(q: QualityName, force = false) {
+    if (q === this.appliedQuality && !force) return;
     this.appliedQuality = q;
-    this.city.setQuality(PRESETS[q]);
+    // the preset, with whatever the player has set by hand on top
+    const g = this.settings.gfx, p = PRESETS[q];
+    const merged = { ...p, pixelRatio: g.renderScale ?? p.pixelRatio, shadows: g.shadows ?? p.shadows, ao: g.ao ?? p.ao, reflections: g.reflections ?? p.reflections,
+      waterMirror: g.waterMirror ?? p.waterMirror, clouds: g.clouds ?? p.clouds, cars: Math.round(g.cars ?? p.cars), people: g.people ?? p.people };
+    this.city.setQuality(merged);
+    this.city.bloomBase = g.bloom ?? 1.6;
   }
 
   // ---------------------------------------------------------------- frame
-  private frame() {
-    const now = performance.now(), dt = Math.min((now - this.last) / 1000, 0.1);
+  /** Manual stepping (capture, tests): the animation loop stops drawing, stepFrame() draws a frame of a fixed length. */
+  manual = false;
+  stepFrame(dt: number) { this.frame(dt); }
+  private frame(fixed?: number) {
+    const now = performance.now();
+    if (fixed == null && this.manual) { this.last = now; return; }
+    // a frame cap (the cinematic mode allows 30 fps for more quality)
+    const cap = this.settings.fpsCap;
+    if (fixed == null && cap > 0 && now - this.last < 1000 / cap - 2) return;
+    const dt = fixed ?? Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
     this.renderer.info.reset();
     this.fps = lerp(this.fps, 1 / Math.max(dt, 1e-3), 0.05);
@@ -188,10 +210,12 @@ export class Game {
     const r = w.rain * shelter;
     // the drops catch the light of the sky (dim under the deck) and, at night, the city's glow
     const day = 1 - this.city.dark;
-    this.rainLight.set(0.5, 0.55, 0.62).multiplyScalar(0.05 + 0.4 * day * (1 - 0.5 * w.storm)).add(new THREE.Vector3(0.09, 0.08, 0.07).multiplyScalar(this.city.night));
+    this.rainLight.set(0.55, 0.6, 0.68).multiplyScalar(0.12 + 0.55 * day * (1 - 0.4 * w.storm)).add(new THREE.Vector3(0.16, 0.14, 0.12).multiplyScalar(this.city.night));
     const windX = Math.sin(w.windDir) * w.wind * 6, windZ = Math.cos(w.windDir) * w.wind * 6;
     this.wind.set(windX, 0, windZ);
-    this.rain.set(dt, r * PRESETS[this.appliedQuality ?? 'medium'].rain, this.rainLight, windX, windZ, this.player?.velocity ?? new THREE.Vector3());
+    this.rain.count = Math.round(16000 * PRESETS[this.appliedQuality ?? 'medium'].rain);
+    const at = this.player?.position ?? eye;
+    this.rain.set(dt, r, this.rainLight, this.wind, this.player?.flying || this.player?.state === 'air' ? this.player.velocity : _still, at, (x, z) => this.city.collision.floorAt(x, z, at.y + 3));
     return r;
   }
 
@@ -227,18 +251,33 @@ export class Game {
       if (input.hit('hud')) this.ui.toggleHud();
       if (input.hit('pause') && !this.input.locked) this.pause();
       const sens = this.settings.sensitivity;
+      // free look (hold the right mouse button or Alt): the view roams, the flight keeps the course it had;
+      // on release the view eases back and the steering is handed back to it
+      const looking = input.held('look') && p.flying;
+      if (looking && !this.steer.held) { this.steer.held = true; this.steer.yaw = cam.yaw; this.steer.pitch = cam.pitch; }
+      if (!looking && this.steer.held) {
+        const d = Math.atan2(Math.sin(this.steer.yaw - cam.yaw), Math.cos(this.steer.yaw - cam.yaw));
+        const k = 1 - Math.exp(-dt * 6);
+        cam.yaw += d * k; cam.pitch += (this.steer.pitch - cam.pitch) * k;
+        if (Math.abs(d) < 0.03 && Math.abs(this.steer.pitch - cam.pitch) < 0.03) this.steer.held = false;
+      }
       const pin: PlayerInput = {
         forward: input.axis('back', 'forward'), right: input.axis('left', 'right'),
         up: input.held('up'), down: input.held('down'), boost: input.held('boost'),
         takeoff: input.hit('takeoff'), sit: input.hit('sit'), lie: input.hit('lie'),
-        yaw: cam.yaw, pitch: cam.pitch,
+        yaw: this.steer.held ? this.steer.yaw : cam.yaw, pitch: this.steer.held ? this.steer.pitch : cam.pitch,
+        freeLook: this.steer.held,
       };
       p.update(dt, pin, w.ability());
       this.reactToEvents();
-      cam.freeLook = p.state === 'lie';
-      const idle = performance.now() - input.lastMouse;
-      const targetHeight = lerp(CAMERA.targetHeight, 0.55, this.lieBlend) - 0.4 * this.restBlend * (1 - this.lieBlend);
-      cam.update(dt, p.position, p.velocity, p.heading, p.flying, p.maxSpeed, input.mouseDX * sens, input.mouseDY * sens * (this.settings.invertY ? -1 : 1), input.wheel, idle, targetHeight);
+      const invert = this.settings.invertY ? -1 : 1;
+      cam.update(dt, {
+        body: p.position, velocity: p.velocity, flying: p.flying || p.state === 'air',
+        resting: p.state === 'sit' || p.state === 'lie' ? p.state : null, maxSpeed: p.maxSpeed,
+        yawRate: p.yawRate, accel: p.accelLong, hips: this.character.hips,
+        mouseDX: input.mouseDX * sens, mouseDY: input.mouseDY * sens * invert, wheel: input.wheel,
+        idleMs: performance.now() - input.lastMouse, freeLook: this.steer.held,
+      });
     }
     this.posePlayer(dt);
     const eye = this.city.camera.position;
@@ -252,16 +291,30 @@ export class Game {
     const ws = w.state;
     const inCloud = smooth(eye.y, ws.base, ws.base + 80) * (1 - smooth(eye.y, ws.top - 60, ws.top + 40)) * smooth(ws.cover, 0.4, 0.75);
     const above = eye.y > ws.top + 20 && ws.cover > 0.4;
-    if (above && !this.aboveClouds) { this.aboveClouds = true; this.ui.toast('雲の上', '구름 위 · ABOVE THE CLOUDS', 5); this.audio.cue('clouds'); }
+    if (above && !this.aboveClouds) { this.aboveClouds = true; this.swell = 1; this.ui.toast('雲の上', '구름 위 · ABOVE THE CLOUDS', 6); this.audio.cue('clouds'); }
+    // breaking through: the light swells and settles over a few seconds
+    this.swell = Math.max(0, this.swell - dt / 7);
+    const sw = this.swell * this.swell * (3 - 2 * this.swell);
+    this.city.lightBoost = 1 + 0.22 * sw;
+    this.city.bloomScale = this.city.bloomBase * (1 + 1.1 * sw);
+    this.city.hazeScale = 1 - 0.7 * THREE.MathUtils.smoothstep(eye.y, ws.top - 50, ws.top + 150);
     if (!above && eye.y < ws.top - 80) this.aboveClouds = false;
     if (inCloud > 0.6 && !this.inCloudShown) { this.inCloudShown = true; this.ui.hint('구름 속 · 계속 상승하면 구름 위로 나갑니다', 4); }
     if (eye.y < ws.base - 50) this.inCloudShown = false;
 
-    // sound
+    // sound: how close the walls are to either side (a few rays, a few times a second)
+    this.walls.t -= dt;
+    if (this.walls.t < 0 && p.flying) {
+      this.walls.t = 0.12;
+      const c = this.city.collision, hd = p.heading, y = p.position.y + 0.9;
+      const probe = (sx: number) => { const dx = Math.cos(hd) * sx, dz = -Math.sin(hd) * sx; return 1 - c.raycast(p.position.x, y, p.position.z, dx, 0, dz, 14, 0.2) / 14; };
+      this.walls.l = probe(1); this.walls.r = probe(-1);
+    } else if (!p.flying) { this.walls.l = this.walls.r = 0; }
     const near = p.state === 'ground' || p.resting ? 1 : clamp(1 - p.altitudeAboveGround / 6, 0, 1);
     this.audio.update(dt, {
       rain: rainHere, speed: p.speed, maxSpeed: p.maxSpeed, altitude: Math.max(0, eye.y - this.city.ground(eye.x, eye.z)),
       inCloud, aboveClouds: smooth(eye.y, ws.top - 40, ws.top + 120) * smooth(ws.cover, 0.4, 0.7), storm: ws.storm, resting: p.resting, night: this.city.night, nearSurface: near,
+      turn: THREE.MathUtils.clamp(p.yawRate / 1.2, -1, 1), wallLeft: this.walls.l, wallRight: this.walls.r,
     });
 
     // weather toasts
@@ -296,7 +349,7 @@ export class Game {
         this.audio.cue('takeoff');
         if (!this.hints.flown) { this.hints.flown = true; this.ui.hint('<kbd>Space</kbd> 상승 · <kbd>Ctrl</kbd> 하강 · <kbd>Shift</kbd> 가속 · 마우스로 방향', 8); }
       }
-      if (e === 'land') this.audio.cue('land');
+      if (e === 'land') { this.audio.cue('land'); this.landT = 0; }
       if (e === 'bump') this.audio.cue('bump');
       if ((e.endsWith('>sit') || e.endsWith('>lie')) && !this.hints.rested) { this.hints.rested = true; this.ui.hint('감상 모드 · 아무 이동 키나 <kbd>F</kbd>로 일어납니다', 5); }
     }
@@ -310,27 +363,45 @@ export class Game {
     ch.root.position.copy(p.position);
     ch.root.rotation.set(0, p.heading, 0);
     const resting = p.resting ? 1 : 0, lying = p.state === 'lie' ? 1 : 0;
-    this.restBlend = lerp(this.restBlend, resting, 1 - Math.exp(-dt * 3.5));
-    this.lieBlend = lerp(this.lieBlend, lying, 1 - Math.exp(-dt * 3));
+    this.restBlend = lerp(this.restBlend, resting, 1 - Math.exp(-dt * 2.6));
+    this.lieBlend = lerp(this.lieBlend, lying, 1 - Math.exp(-dt * 2.2));
+    this.landT += dt;
     const pitch = lerp(p.pitch, -Math.PI / 2, this.lieBlend);
     ch.pivot.rotation.set(pitch, p.bank * Math.sin(pitch), p.bank * Math.cos(pitch), 'XYZ');
-    // sitting lowers the hips to the floor; lying lays the back on it
-    ch.pivot.position.y = ch.hips + (0.13 - ch.hips) * this.restBlend * (1 - this.lieBlend) + (0.12 - ch.hips) * this.lieBlend;
-    const hv = p.horizontalSpeed;
+    // crouching (before a take-off, at a touchdown) lowers the hips; sitting puts them on the floor; lying lays the back down
+    const prep = p.state === 'takeoff' ? THREE.MathUtils.smoothstep(p.stateTime, 0, FLIGHT.takeoffPrep * 0.7) : 0;
+    const dip = Math.max(0, 1 - this.landT / 0.55) * THREE.MathUtils.clamp(p.landingSpeed / 4, 0.35, 1);
+    const crouch = Math.max(prep, Math.sin(Math.min(1, this.landT / 0.55) * Math.PI) * dip);
+    ch.pivot.position.y = ch.hips - 0.32 * crouch + (0.13 - ch.hips) * this.restBlend * (1 - this.lieBlend) + (0.12 - ch.hips) * this.lieBlend;
+    const hv = p.horizontalSpeed, ab = this.weather.ability();
     if (p.flying) {
-      const s = clamp((hv - FLIGHT.hoverSpeed) / Math.max(1, this.weather.ability().cruiseSpeed - FLIGHT.hoverSpeed), 0, 1);
-      const boost = p.boosting ? clamp((hv - this.weather.ability().cruiseSpeed) / 4, 0, 1) : 0;
-      ch.setPoses({ hover: 1 - s, fly: s * (1 - boost), glide: s * boost });
+      const s = THREE.MathUtils.clamp((hv - FLIGHT.hoverSpeed) / Math.max(1, ab.cruiseSpeed - FLIGHT.hoverSpeed), 0, 1);
+      const boost = THREE.MathUtils.clamp((hv - ab.cruiseSpeed) / Math.max(1, ab.maxSpeed - ab.cruiseSpeed), 0, 1);
+      // coming in to land: the legs reach down in the last few metres
+      const flare = p.state === 'landing' ? 1 - THREE.MathUtils.smoothstep(p.altitudeAboveGround, 1.2, 6) : 0;
+      const fly = s * (1 - boost);
+      ch.setPoses({ hover: (1 - s) * (1 - flare), fly: fly * (1 - flare), glide: s * boost * (1 - flare), flare });
       ch.setClips({ idle: 1 });
-    } else if (p.state === 'sit') { ch.setPoses({ sit: 1 }); }
-    else if (p.state === 'lie') { ch.setPoses({ lie: 1 }); }
-    else if (p.state === 'air') { ch.setPoses({}); ch.setClips({ fall: 1 }); }
+      ch.setPoseParams({
+        turn: THREE.MathUtils.clamp(p.yawRate / 1.2, -1, 1),
+        climb: THREE.MathUtils.clamp(p.climbAngle / 0.8, -1, 1),
+        brake: THREE.MathUtils.clamp(-p.accelLong / 6, 0, 1),
+        push: THREE.MathUtils.clamp(p.accelLong / 5, 0, 1),
+        speed: THREE.MathUtils.clamp(p.speed / Math.max(1, ab.maxSpeed), 0, 1),
+        rise: THREE.MathUtils.clamp(p.velocity.y / 4, -1, 1) * (1 - s),
+      });
+      ch.poseRate = 4;
+    } else if (p.state === 'takeoff') { ch.setPoses({ crouch: 1 }); ch.poseRate = 10; }
+    else if (p.state === 'sit') { ch.setPoses({ sit: 1 }); ch.poseRate = 2.2; }
+    else if (p.state === 'lie') { ch.setPoses({ lie: 1 }); ch.poseRate = 1.8; }
+    else if (p.state === 'air') { ch.setPoses({}); ch.setClips({ fall: 1 }); ch.poseRate = 4; }
     else {
-      ch.setPoses({});
-      const walk = clamp(hv / 1.4, 0, 1), run = clamp((hv - 1.6) / 2.4, 0, 1);
+      ch.setPoses(crouch > 0.02 ? { crouch } : {});
+      ch.poseRate = 7;
+      const walk = THREE.MathUtils.clamp(hv / 1.4, 0, 1), run = THREE.MathUtils.clamp((hv - 1.6) / 2.4, 0, 1);
       ch.setClips({ idle: 1 - walk, walk: walk * (1 - run), run: run });
-      ch.setClipSpeed('walk', clamp(hv / 1.35, 0.6, 1.6));
-      ch.setClipSpeed('run', clamp(hv / 3.9, 0.7, 1.4));
+      ch.setClipSpeed('walk', THREE.MathUtils.clamp(hv / 1.35, 0.6, 1.6));
+      ch.setClipSpeed('run', THREE.MathUtils.clamp(hv / 3.9, 0.7, 1.4));
     }
     // the air against the body: its own motion and the wind
     const rel = new THREE.Vector3().copy(this.wind).sub(p.velocity);

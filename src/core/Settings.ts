@@ -14,12 +14,16 @@ export interface Settings {
   hour: number;
   /** game minutes per real second (0 = time stands still) */
   timeSpeed: number;
+  /** 0 = no cap; 30 = the cinematic mode (more quality, 30 fps) */
+  fpsCap: number;
+  /** per-feature overrides of the preset (undefined = the preset's) */
+  gfx: Partial<{ renderScale: number; shadows: number; ao: boolean; reflections: boolean; waterMirror: boolean; clouds: 'low' | 'medium' | 'high' | 'ultra'; people: number; cars: number; bloom: number }>;
 }
 
 const KEY = 'rainbound:settings:1';
 
 export function defaultSettings(quality: QualityName): Settings {
-  return { quality, autoQuality: true, music: 0.55, ambience: 0.85, sensitivity: 1, invertY: false, weatherAuto: true, weatherPhase: 'heavy', hour: 17.2, timeSpeed: 0.25 };
+  return { quality, autoQuality: true, music: 0.55, ambience: 0.85, sensitivity: 1, invertY: false, weatherAuto: true, weatherPhase: 'heavy', hour: 17.2, timeSpeed: 0.25, fpsCap: 0, gfx: {} };
 }
 
 export function loadSettings(quality: QualityName): Settings {

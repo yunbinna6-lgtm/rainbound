@@ -370,6 +370,21 @@ varying vec2 vPhoto;
 varying float vMark; // 1 on a landmark (landmarks.js)
 `;
 const WET_FACADE = /* glsl */ `
+// RAINBOUND: age. Rain streaks running down from the ledges, grime at the foot and under the roof line, more on
+// older buildings; a slight warm or cool cast per building, so that no two greys are the same.
+{
+  float seedW = vFacade.w, hgt = vFacade.y, wallish = 1.0 - gPane;
+  float upF = smoothstep(0.85, 0.97, gN.y);
+  float streak = smoothstep(0.5, 0.95, vnoise(vec2(vFacade.x * 2.7 + seedW * 61.0, hgt * 0.045 + seedW * 13.0))) * (0.45 + 0.55 * vnoise(vec2(vFacade.x * 9.0, hgt * 0.35)));
+  float foot = 1.0 - smoothstep(0.0, 3.5, hgt);
+  float eaves = smoothstep(vBldg.x - 5.0, vBldg.x, hgt);
+  float age = 0.3 + 0.7 * fract(seedW * 7.31);
+  float dirt = clamp(streak * 0.6 + foot * 0.5 + eaves * 0.35, 0.0, 1.0) * age * (1.0 - upF);
+  diffuseColor.rgb *= mix(1.0, 0.66, dirt * wallish);
+  vec3 hueCast = mix(vec3(1.035, 1.0, 0.955), vec3(0.96, 0.995, 1.04), fract(seedW * 3.7));
+  diffuseColor.rgb *= mix(vec3(1.0), hueCast, wallish);
+  gRough = mix(gRough, min(1.0, gRough + 0.08), dirt);
+}
 // RAINBOUND: rain on the buildings — walls a shade darker and glossier, roofs soaked with standing water.
 float gRoofWet = 0.0;
 if (uWet > 0.001) {
@@ -516,7 +531,7 @@ function facadeMaterial(tex) {
       shader.fragmentShader = part(part(part(shader.fragmentShader, PHOTO_PARS, PHOTO_PARS + ABSTRACT_PARS), PHOTO_MAIN, abstractMain(variant.landmarks)), '#include <lights_fragment_end>', neutralShade('0.92 * gPlain'));
     }
   };
-  m.customProgramCacheKey = () => 'facade-v38-wet' + variantKey();
+  m.customProgramCacheKey = () => 'facade-v38-wet2' + variantKey();
   return m;
 }
 

@@ -1,6 +1,6 @@
 // The game's screens: title (over the live, rainy city), HUD, pause, settings with the controls, toasts.
 // Plain DOM: nothing here needs a framework, and nothing here touches the 3D scene.
-import { QUALITY_NAMES, QUALITY_LABELS, type QualityName } from '../core/Quality';
+import { QUALITY_NAMES, QUALITY_LABELS, PRESETS, type QualityName } from '../core/Quality';
 import { CYCLE } from '../weather/Weather';
 import type { Settings } from '../core/Settings';
 
@@ -24,6 +24,7 @@ export const CONTROLS: [string, string][] = [
   ['Space', '상승 (지상: 점프)'],
   ['Ctrl', '하강'],
   ['Shift', '가속 · 달리기'],
+  ['우클릭 / Alt (누른 채)', '자유 시점 (비행 방향 유지)'],
   ['F', '이륙 · 착지'],
   ['E', '앉기 · 휴식'],
   ['Q', '누워서 하늘 보기'],
@@ -181,6 +182,19 @@ export class UI {
       <div class="grid">
         <label>품질</label><div class="seg" id="q-seg"></div>
         <label>자동 조절</label><div class="seg" id="auto-seg"><button data-v="on">켜기</button><button data-v="off">끄기</button></div>
+        <label>목표 프레임</label><div class="seg" id="fps-seg"><button data-v="0">60fps 이상</button><button data-v="30">30fps 시네마틱</button></div>
+      </div>
+      <h3>세부 그래픽 Details <button class="btn" id="gfx-reset" style="padding:3px 12px;font-size:11px;margin-left:10px">프리셋 값으로</button></h3>
+      <div class="grid">
+        <label>렌더 해상도</label><input type="range" id="g-scale" min="0.5" max="2" step="0.05" />
+        <label>그림자</label><div class="seg" id="g-shadows"><button data-v="0">끄기</button><button data-v="1024">낮음</button><button data-v="2048">보통</button><button data-v="4096">높음</button></div>
+        <label>구름</label><div class="seg" id="g-clouds"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div>
+        <label>앰비언트 오클루전</label><div class="seg" id="g-ao"><button data-v="on">켜기</button><button data-v="off">끄기</button></div>
+        <label>반사 (창문·젖은 길)</label><div class="seg" id="g-refl"><button data-v="on">켜기</button><button data-v="off">끄기</button></div>
+        <label>수면 반사</label><div class="seg" id="g-mirror"><button data-v="on">켜기</button><button data-v="off">끄기</button></div>
+        <label>블룸</label><input type="range" id="g-bloom" min="0" max="3.5" step="0.05" />
+        <label>행인</label><input type="range" id="g-people" min="0" max="1" step="0.05" />
+        <label>자동차</label><input type="range" id="g-cars" min="0" max="900" step="10" />
       </div>
       <h3>사운드 Sound</h3>
       <div class="grid">
@@ -219,7 +233,7 @@ export class UI {
       this.repaint.push(paint);
     };
     const st = this.settings;
-    seg('q-seg', QUALITY_NAMES.map((q) => [q, QUALITY_LABELS[q]]), () => st.quality, (v) => { st.quality = v as QualityName; st.autoQuality = false; });
+    seg('q-seg', QUALITY_NAMES.map((q) => [q, QUALITY_LABELS[q]]), () => st.quality, (v) => { st.quality = v as QualityName; st.autoQuality = false; st.gfx = {}; setTimeout(() => this.refreshSettings()); });
     seg('auto-seg', [], () => (st.autoQuality ? 'on' : 'off'), (v) => { st.autoQuality = v === 'on'; });
     seg('wauto-seg', [], () => (st.weatherAuto ? 'on' : 'off'), (v) => { st.weatherAuto = v === 'on'; });
     seg('phase-seg', CYCLE.map((c) => [c.name, c.label]), () => st.weatherPhase, (v) => { st.weatherPhase = v; this.handlers.onWeatherPhase(v); });
@@ -231,6 +245,20 @@ export class UI {
       el.addEventListener('input', () => { set(Number(el.value)); this.changed(); });
       this.repaint.push(() => { el.value = String(get()); });
     };
+    // per-feature graphics: read the override or else the preset's value; a change stops the auto stepping
+    const P = () => PRESETS[st.quality];
+    const gset = <K extends keyof Settings['gfx']>(k: K, v: Settings['gfx'][K]) => { st.gfx[k] = v; st.autoQuality = false; };
+    seg('fps-seg', [], () => String(st.fpsCap), (v) => { st.fpsCap = Number(v); });
+    seg('g-shadows', [], () => String(st.gfx.shadows ?? P().shadows), (v) => gset('shadows', Number(v)));
+    seg('g-clouds', [], () => st.gfx.clouds ?? P().clouds, (v) => gset('clouds', v as 'low'));
+    seg('g-ao', [], () => ((st.gfx.ao ?? P().ao) ? 'on' : 'off'), (v) => gset('ao', v === 'on'));
+    seg('g-refl', [], () => ((st.gfx.reflections ?? P().reflections) ? 'on' : 'off'), (v) => gset('reflections', v === 'on'));
+    seg('g-mirror', [], () => ((st.gfx.waterMirror ?? P().waterMirror) ? 'on' : 'off'), (v) => gset('waterMirror', v === 'on'));
+    range('g-scale', () => st.gfx.renderScale ?? P().pixelRatio, (v) => gset('renderScale', v));
+    range('g-bloom', () => st.gfx.bloom ?? 1.6, (v) => gset('bloom', v));
+    range('g-people', () => st.gfx.people ?? P().people, (v) => gset('people', v));
+    range('g-cars', () => st.gfx.cars ?? P().cars, (v) => gset('cars', v));
+    sheet.querySelector('#gfx-reset')!.addEventListener('click', () => { st.gfx = {}; this.refreshSettings(); this.changed(); });
     range('music', () => st.music, (v) => { st.music = v; });
     range('ambience', () => st.ambience, (v) => { st.ambience = v; });
     range('hour', () => st.hour, (v) => { st.hour = v; });

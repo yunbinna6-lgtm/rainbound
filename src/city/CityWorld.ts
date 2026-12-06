@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { EffectPass } from 'postprocessing';
 import { makeProjection } from './plateau/shared/geo.js';
-import { createMaterials, shared } from './plateau/world/materials.js';
+import { createMaterials, shared, setVariant } from './plateau/world/materials.js';
 import { loadTextures } from './plateau/world/textures.js';
 import { Streamer } from './plateau/world/streamer.js';
 import { Props } from './plateau/world/props.js';
@@ -23,6 +23,7 @@ import { LampLight, installLampLight } from './plateau/world/lamplight.js';
 import { Collision, type TileColliders } from '../world/Collision';
 import type { City, CityQuality, CityWeather, Bounds } from './City';
 import { createFuji, placeFuji } from './fuji';
+import { Pedestrians } from './Pedestrians';
 
 let installed = false;
 
@@ -54,6 +55,7 @@ export class CityWorld implements City {
   private manifest: any;
   private proj: any;
   private fuji!: THREE.Object3D;
+  pedestrians!: Pedestrians;
   private focus = new THREE.Vector3();
   private windowClock = 0;
   private weather: CityWeather = { cover: 0.3, base: 330, top: 1250, fog: 0, wet: 0, rain: 0, storm: 0 };
@@ -106,9 +108,17 @@ export class CityWorld implements City {
     this.atmosphere.antialias = 'smaa';
     this.atmosphere.fog = 0.01;
     this.atmosphere.curve = 'agx';
+    // the look (2.0): a filmic grade — gentle S-curve, warm lights and cool shades, a little less colour, a soft
+    // vignette — instead of the flat default; bloom kept low (see render())
+    this.atmosphere.grade = 0.55;
+    const pic = this.atmosphere.picture;
+    pic.contrast.value = 1.05; pic.saturation.value = 0.94; pic.vibrance.value = 0.08; pic.highlights.value = -0.05;
+    pic.shadows.value = 0.1; pic.temperature.value = -0.04; pic.tint.value = -0.1; pic.vignette.value = 0.12;
     this.atmosphere.overCity = false; // the cloud sea reaches the horizon
     this.atmosphere.cloudsOn = true;
     shared.uGlintOn.value = 2;
+    // recessed windows (depth in the facades) and landmarks in detail, as Procedural Tokyo shows them by default
+    setVariant({ relief: true, landmarks: true });
     onProgress(0.14, 'aerial photo');
     loadOrtho(`ortho/${area}`, this.proj, manifest.bounds, renderer).then((ok: boolean) => { shared.uOrthoOn.value = ok ? 1 : 0; });
     onProgress(0.16, 'railways and roads');
@@ -117,8 +127,11 @@ export class CityWorld implements City {
     scene.add(this.railways);
     scene.add(await buildFlyovers(`${base}/${area}/${manifest.roads}`, ground));
     if (manifest.structures) scene.add(await buildStructures(`${base}/${area}/${manifest.structures}`, ground));
-    this.traffic = new Traffic(await (await fetch(`${base}/${area}/${manifest.roads}`)).json(), this.streamer.surface);
+    const roads = await (await fetch(`${base}/${area}/${manifest.roads}`)).json();
+    this.traffic = new Traffic(roads, this.streamer.surface);
     scene.add(this.traffic.group);
+    this.pedestrians = new Pedestrians(roads);
+    scene.add(this.pedestrians.group);
     onProgress(0.2, 'city tiles');
   }
 
@@ -135,7 +148,7 @@ export class CityWorld implements City {
 
   setQuality(q: CityQuality) {
     const a = this.atmosphere, env = this.env;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatio));
+    this.renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1), q.pixelRatio));
     a.quality = q.clouds;
     a.ao.configuration.intensity = q.ao ? 2.6 : 0;
     a.ao.enabled = q.ao;
@@ -150,6 +163,7 @@ export class CityWorld implements City {
     }
     this.streamer.radius = q.viewRadius;
     this.traffic.count = q.cars;
+    this.pedestrians.density = q.people ?? 1;
     a.antialias = q.antialias;
     this.resize();
   }
@@ -162,8 +176,11 @@ export class CityWorld implements City {
     // a low, dense layer (nimbostratus) under a taller, broken one: the player can fly up through both
     layers[0].altitude = w.base; layers[0].height = Math.max(50, (w.top - w.base) * 0.55);
     layers[0].densityScale = 0.12 + 0.28 * w.storm;
-    layers[0].shapeAlteringBias = 0.5;
-    layers[0].coverageFilterWidth = 0.5 - 0.25 * w.storm;
+    layers[0].shapeAlteringBias = 0.42;
+    layers[0].coverageFilterWidth = 0.55 - 0.2 * w.storm;
+    // a soft, ragged base rather than a ceiling: the density grows from nothing at the bottom of the layer
+    Object.assign(layers[0].densityProfile, { expTerm: 0, exponent: 0, linearTerm: 1.25, constantTerm: 0.02 });
+    Object.assign(layers[1].densityProfile, { expTerm: 0, exponent: 0, linearTerm: 0.9, constantTerm: 0.1 });
     layers[1].altitude = w.base + (w.top - w.base) * 0.35; layers[1].height = (w.top - w.base) * 0.65;
     layers[1].densityScale = 0.12 + 0.16 * w.storm;
     a.fog = w.fog;
@@ -177,6 +194,14 @@ export class CityWorld implements City {
     this.timeDate = new Date(midnight + hour * 3600e3);
   }
   private timeDate = new Date();
+  /** bloom strength over the light's own (1.x used 3: too strong) */
+  bloomScale = 1.6;
+  /** the player's bloom setting (the base of bloomScale) */
+  bloomBase = 1.6;
+  /** extra exposure (the moment above the clouds) */
+  lightBoost = 1;
+  /** the clouds' haze (less above the deck: a clear sky) */
+  hazeScale = 1;
   /** how much the city lights the clouds from below at night (0..1) */
   cityGlow = 1;
 
@@ -186,6 +211,8 @@ export class CityWorld implements City {
   get sunDirection(): THREE.Vector3 { return this.env.sunDir; }
   get sunColor(): THREE.Color { return this.env.sunColor; }
   get exposure(): number { return this.renderer.toneMappingExposure; }
+  /** a little more exposure under a dark deck, so a storm is moody but not murky */
+  get exposureComp() { return 1 + 0.18 * this.weather.storm * (this.camera.position.y < this.weather.base ? 1 : 0); }
 
   /** Moving parts and streaming; focus is what the camera looks at (the player). */
   update(dt: number, focus: THREE.Vector3) {
@@ -199,6 +226,7 @@ export class CityWorld implements City {
     this.signs.update();
     this.railways.userData.trains.update(dt, this.env.night);
     if (this.traffic.group.parent) this.traffic.update(dt, focus);
+    this.pedestrians.update(dt, focus, this.weather.rain, this.env.night);
     this.env.setSky(...Object.values(this.atmosphere.setDate(this.timeDate)));
     this.env.update(dt);
     // under a thick cloud deck the sun gives way to the sky's grey light
@@ -214,12 +242,22 @@ export class CityWorld implements City {
     placeFuji(this.fuji, cam.position);
     this.scene.updateMatrixWorld();
     this.lampLight.update(this.focus, cam.position, env.night);
-    a.bloom.intensity = env.bloom * 3;
+    a.bloom.intensity = env.bloom * this.bloomScale;
+    env.brightness = this.lightBoost * this.exposureComp;
+    a.clouds.hazeDensityScale = 3e-5 * this.hazeScale;
     a.balance.uniforms.get('gain').value.copy(env.balance);
     a.curveEffect.uniforms.get('exposure').value = this.renderer.toneMappingExposure;
     this.waterMirror.update(this.scene, cam, this.streamer.tiles, this.focus, []);
     a.lightFog(env.dark, env.warmth * env.daylight, this.ground(this.focus.x, this.focus.z)); // (the fog lies on the ground, not round the player)
     a.render(dt);
+  }
+
+  /** A pass drawn into the finished scene (sky and clouds included), before bloom and tone mapping. */
+  addOverlayPass(pass: unknown) {
+    const a = this.atmosphere, index = a.composer.passes.indexOf(a.flarePass);
+    a.composer.addPass(pass, index >= 0 ? index : undefined);
+    a.composer.setSize(innerWidth, innerHeight); // (sizes and the depth texture for the new pass)
+    return pass;
   }
 
   /** A post-process effect drawn over the finished scene (sky and clouds included), before bloom and tone mapping. */

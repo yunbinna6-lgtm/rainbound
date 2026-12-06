@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RIG_GAME_ENGINE, type RigMap } from './rig';
-import { POSES, type PoseName, type PoseDef } from './poses';
+import { POSES, NO_PARAMS, type PoseName, type PoseDef, type PoseParams } from './poses';
 import { lampUniforms } from '../city/plateau/world/lamplight.js';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -35,7 +35,10 @@ export class Character {
   private actions = new Map<string, THREE.AnimationAction>();
   private bones: BoneInfo[] = [];
   private byRole = new Map<string, BoneInfo>();
-  private poseWeights: Record<PoseName, number> = { fly: 0, hover: 0, sit: 0, lie: 0, glide: 0 };
+  private poseWeights: Record<PoseName, number> = { fly: 0, hover: 0, sit: 0, lie: 0, glide: 0, crouch: 0, flare: 0 };
+  /** the flight as the pose reads it, eased (see setPoseParams) */
+  private params: PoseParams = { ...NO_PARAMS };
+  private paramTarget: PoseParams = { ...NO_PARAMS };
   private poseTarget: Partial<Record<PoseName, number>> = {};
   private clipWeights: Record<string, number> = {};
   private time = 0;
@@ -154,6 +157,10 @@ export class Character {
 
   /** Weights of the procedural poses (0..1 each; the rest of the weight goes to the clips). */
   setPoses(w: Partial<Record<PoseName, number>>) { this.poseTarget = w; }
+  /** The flight's state for the poses; eased here, so a sudden input never snaps a limb. */
+  setPoseParams(q: Partial<PoseParams>) { Object.assign(this.paramTarget, q); }
+  /** How fast each pose weight follows its target (1/s). */
+  poseRate = 4.5;
 
   /**
    * wind: relative air velocity in world space (m/s); wet: 0..1.
@@ -171,7 +178,9 @@ export class Character {
     }
     this.mixer.update(dt);
     // pose weights
-    const pe = 1 - Math.exp(-dt * 4.5);
+    const pe = 1 - Math.exp(-dt * this.poseRate);
+    const pk = 1 - Math.exp(-dt * 3);
+    for (const k of Object.keys(this.params) as (keyof PoseParams)[]) this.params[k] = THREE.MathUtils.lerp(this.params[k], this.paramTarget[k], pk);
     let poseSum = 0;
     for (const k of Object.keys(this.poseWeights) as PoseName[]) {
       this.poseWeights[k] = THREE.MathUtils.lerp(this.poseWeights[k], this.poseTarget[k] ?? 0, pe);
@@ -215,12 +224,12 @@ export class Character {
       const aim = role ? def.aim?.[role] : undefined;
       const rot = role ? def.rotate?.[role] : undefined;
       if (aim) {
-        const dir = _v2.set(...(typeof aim === 'function' ? aim(t) : aim)).normalize();
+        const dir = _v2.set(...(typeof aim === 'function' ? aim(t, this.params) : aim)).normalize();
         // the bone turned in model space so that its rest direction points along `dir`
         _q2.setFromUnitVectors(b.restDir, dir);
         b.poseWorld.multiplyQuaternions(_q2, b.restWorld);
       } else if (rot) {
-        const [x, y, z] = typeof rot === 'function' ? rot(t) : rot;
+        const [x, y, z] = typeof rot === 'function' ? rot(t, this.params) : rot;
         _q2.setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
         b.poseWorld.multiplyQuaternions(_q2, _q);
       } else b.poseWorld.copy(_q);
