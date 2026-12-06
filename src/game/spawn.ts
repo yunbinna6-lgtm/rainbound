@@ -18,9 +18,17 @@ export function findRooftop(collision: Collision, s = SPAWN) {
     let x = b.cx, z = b.cz;
     for (const d of [6, 4, 2]) {
       const tx = b.cx + Math.sin(hd) * d, tz = b.cz + Math.cos(hd) * d;
-      if (b.inside(tx, tz) && b.inside(tx + Math.sin(hd) * 2, tz + Math.cos(hd) * 2)) { x = tx; z = tz; break; }
+      // on the roof itself (not on a condenser or a housing), with room ahead
+      if (b.inside(tx, tz) && b.inside(tx + Math.sin(hd) * 2, tz + Math.cos(hd) * 2) && Math.abs(collision.floorAt(tx, tz) - b.top) < 0.2) { x = tx; z = tz; break; }
     }
-    return { x, y: collision.floorAt(x, z), z, heading: hd };
+    if (Math.abs(collision.floorAt(x, z) - b.top) > 0.2) {
+      // the middle is taken by something: the nearest free spot of the roof round it
+      search: for (let r = 1; r < 12; r += 1) for (let a = 0; a < Math.PI * 2; a += 0.5) {
+        const tx = b.cx + Math.cos(a) * r, tz = b.cz + Math.sin(a) * r;
+        if (b.inside(tx, tz) && Math.abs(collision.floorAt(tx, tz) - b.top) < 0.2 && !collision.solidAt(tx, b.top + 0.9, tz)) { x = tx; z = tz; break search; }
+      }
+    }
+    return { x, y: b.top, z, heading: hd };
   }
   // no suitable roof streamed in: start on the ground
   return { x: s.x, y: collision.floorAt(s.x, s.z), z: s.z, heading: heading(s.x, s.z) };

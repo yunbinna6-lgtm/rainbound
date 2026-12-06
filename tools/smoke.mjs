@@ -47,7 +47,9 @@ const s2 = await state();
 check(Math.hypot(s2.x - s.x, s2.z - s.z) > 0.3 && s2.s === 'ground', `walks on the roof (moved ${Math.hypot(s2.x - s.x, s2.z - s.z).toFixed(2)} m, still ${s2.s})`);
 
 // take off and fly forward
-await page.keyboard.press('KeyF'); await waitFrames(2);
+await page.keyboard.press('KeyF');
+// (a short crouch first: the take-off state, then flight)
+for (let i = 0; i < 12 && (await state()).s !== 'fly'; i++) await waitFrames(1);
 s = await state();
 check(s.s === 'fly', `F takes off (state ${s.s})`);
 await page.keyboard.down('Space'); await waitFrames(5); await page.keyboard.up('Space');
@@ -77,7 +79,8 @@ await page.keyboard.press('KeyQ'); await waitFrames(6);
 s = await state();
 check(s.s === 'lie', `Q lies down (state ${s.s})`);
 await shot('5-lie');
-await page.keyboard.press('KeyF'); await waitFrames(3);
+await page.keyboard.press('KeyF');
+for (let i = 0; i < 12 && (await state()).s !== 'fly'; i++) await waitFrames(1);
 s = await state();
 check(s.s === 'fly', `F from lying takes off (state ${s.s})`);
 
@@ -106,6 +109,12 @@ if (wall) {
   const inside = await g(`__game.city.collision.solidAt(__game.player.position.x, __game.player.position.y + 0.9, __game.player.position.z)`);
   check(!inside, `flying into a building does not pass through it`);
 }
+// the camera right after a take-off beside the roof's housing: never pressed against a wall
+const camGap = await g(`(() => { const c = __game.city.camera.position, p = __game.player.position; return c.distanceTo(p) })()`);
+check(camGap > 2, `camera keeps its distance from the body (${camGap.toFixed(2)} m)`);
+// solids on the roofs: the fences, condensers and housings are in the collision data
+const solids = await g(`(() => { const p = __game.player.position, c = __game.city.collision; return c.buildingsNear(p.x, p.z, 400).filter(b => b.top - b.base < 4 && b.base > 45).length })()`);
+check(solids > 20, `rooftop fences and equipment are solid (${solids} props near the player)`);
 console.log(errors.length ? `console errors:\n  ${[...new Set(errors)].slice(0, 12).join('\n  ')}` : 'no console errors');
 check(!errors.some((e) => /pageerror|Uncaught/.test(e)), 'no uncaught errors');
 await browser.close();

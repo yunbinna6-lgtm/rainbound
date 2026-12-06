@@ -85,7 +85,6 @@ export const FLIGHT = {
   pitchSteer: 0.6,
 
   /** visual body attitude */
-  bankPerTurn: 0.55, // (1.x) radians of bank per rad/s of turn rate
   /** share of the coordinated-turn bank angle the body takes (1 = a bird's) */
   bankAmount: 0.85,
   maxBank: 0.8,
@@ -152,6 +151,9 @@ export const CAMERA = {
   mouseSensitivity: 0.0022,
   /** collision margin from walls (m) */
   wallMargin: 0.35,
+  /** when the free boom is shorter than this (m), the view tries to rise over the obstacle by these extra pitches (rad) */
+  avoidBelow: 2.6,
+  avoidSteps: [0.25, 0.5, 0.8, 1.1],
   /** speed of the distance changes (1/s) */
   zoomRate: 2.2,
 };

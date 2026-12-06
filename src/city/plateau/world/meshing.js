@@ -303,6 +303,10 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
   const pos = new Buf(1 << 16), nor = new Buf(1 << 16), col = new Buf(1 << 16), fac = new Buf(1 << 16), bld = new Buf(1 << 16), pho = new Buf(1 << 15);
   let pu = -1, pv = -1; // photo coordinates of the vertices being added (-1: none)
   const ends = new Buf(1 << 12);
+  // RAINBOUND: small solids on the roofs for collision (fences, parapets, condensers, tanks, housings):
+  // per solid y0, y1 and the four corners of its footprint (x, z) — 10 floats
+  const solids = new Buf(1 << 12);
+  let collide = false; // while set, every box() is also a solid
   const photo = { pos: new Buf(1 << 12), nor: new Buf(1 << 12), uv: new Buf(1 << 12), mark: new Buf(1 << 10) }; // roofs with an aerial photo
 
   buildings.forEach((b, i) => {
@@ -356,7 +360,12 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
     };
     const quad = (p, q, r, s, ref, c, kind, layer) => { tri(p, q, r, ref, c, kind, layer); tri(p, r, s, ref, c, kind, layer); };
     // Box sitting on y0, aligned to (dx, dz), without a bottom face.
+    const solid = (cx, cz, y0, y1, hx, hz, dx, dz) => {
+      const C = (sx, sz) => [cx + dx * hx * sx - dz * hz * sz, cz + dz * hx * sx + dx * hz * sz];
+      solids.push(y0, y1, ...C(-1, -1), ...C(1, -1), ...C(1, 1), ...C(-1, 1));
+    };
     const box = (cx, cz, y0, y1, hx, hz, dx, dz, c, layer) => {
+      if (collide) solid(cx, cz, y0, y1, Math.max(hx, 0.06), Math.max(hz, 0.06), dx, dz);
       const P = (sx, sz, y) => [cx + dx * hx * sx - dz * hz * sz, y, cz + dz * hx * sx + dx * hz * sz];
       quad(P(-1, -1, y1), P(1, -1, y1), P(1, 1, y1), P(-1, 1, y1), [0, 1, 0], c, KIND.SOLID, layer);
       quad(P(-1, -1, y0), P(1, -1, y0), P(1, -1, y1), P(-1, -1, y1), [dz, 0, -dx], c, KIND.SOLID, layer);
@@ -388,10 +397,13 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
           const mx = (ax + bx) / 2, mz = (az + bz) / 2;
           if (!insideRings(mx + px * 0.5, mz + pz * 0.5, rings)) { px = -px; pz = -pz; }
           const ox = px * 0.15, oz = pz * 0.15;
+          solid(mx + ox, mz + oz, y, y + 1.1, len / 2, 0.08, dx, dz); // (one solid for the whole run of fence)
+          collide = false;
           box(mx + ox, mz + oz, y + 1.04, y + 1.1, len / 2, 0.025, dx, dz, fence, WALL.SIDING);
           box(mx + ox, mz + oz, y + 0.52, y + 0.56, len / 2, 0.015, dx, dz, fence, WALL.SIDING);
           const posts = Math.max(1, Math.round(len / 1.8));
           for (let k = 0; k <= posts; k++) { const t = k / posts; box(ax + (bx - ax) * t + ox, az + (bz - az) * t + oz, y, y + 1.1, 0.025, 0.025, dx, dz, fence, WALL.SIDING); }
+          collide = true;
         }
         // the long axis of the patch, to line things up with
         let lx = 1, lz = 0, best = 0;
@@ -504,7 +516,9 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
           pu = pv = -1;
         }
       }
+      collide = true;
       furnishRoofs(flats);
+      collide = false;
       ends.push(pos.length / 3);
       return;
     }
@@ -532,6 +546,8 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
           vtx(x1, yT, z1, nrm, wallCol, bays, vT, KIND.WALL, bay, wallLayer);
           vtx(x0, yT, z0, nrm, wallCol, 0, vT, KIND.WALL, bay, wallLayer);
           if (parapet) quad([x0, wallTop, z0], [x1, wallTop, z1], [x1, yT, z1], [x0, yT, z0], [dz, 0, -dx], inner, KIND.SOLID, wallLayer);
+          // (RAINBOUND: the parapet stops a walker on the roof; a thin solid just inside the outline)
+          if (parapet >= 0.5 && r === rings[0]) solid((x0 + x1) / 2 + dz * 0.08, (z0 + z1) / 2 - dx * 0.08, wallTop - 0.05, yT, len / 2, 0.08, dx, dz);
           if (len > longest.len) longest = { len, dx, dz };
           if (r === rings[0] && len >= 3.5) fronts.push({ x0, z0, len, dx, dz, nrm });
         }
@@ -565,6 +581,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
       }
     }
 
+    collide = true; // (everything on the roof below is solid)
     // ---- rooftop equipment on flat roofs: stair/lift housing, air conditioners, tanks, ducts
     if (!roof && area > 70 && b.height > 7) {
       const rings = b.polygons[0];
@@ -601,6 +618,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
       }
     }
 
+    collide = false;
     // ---- balconies on the sunny (or longest) side of apartment blocks
     if ((cat === CAT.APARTMENT || cat === CAT.MIXED) && floors >= 2 && fronts.length) {
       const score = (f) => f.len * (0.65 + 0.35 * f.nrm[2]);
@@ -627,7 +645,7 @@ export function buildingMesh(buildings, tx, tz, marks = []) {
     ends.push(pos.length / 3);
   });
   return {
-    position: pos.done(), normal: nor.done(), color: col.done(), aFacade: fac.done(), aBldg: bld.done(), aPhoto: pho.done(), aMark: mrk.done(),
+    position: pos.done(), normal: nor.done(), color: col.done(), aFacade: fac.done(), aBldg: bld.done(), aPhoto: pho.done(), aMark: mrk.done(), solids: solids.done(),
     // first vertex index after each building (for picking: vertex -> building)
     ends: ends.done(), triangles: pos.length / 9,
     photo: { position: photo.pos.done(), normal: photo.nor.done(), uv: photo.uv.done(), aMark: photo.mark.done() },

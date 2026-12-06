@@ -97,8 +97,17 @@ Video (real game frames, stepped at a fixed 1/24 s): `docs/2.0/after/flight-city
   in the game (`\`` key: fps, draw calls, triangles).
 - **Sound was not listened to**: there is no audio output on the build machine. Levels and timbres are set by
   reasoning; they need a listening pass.
-- The clouds' temporal upscaling smears the body against the cloud sea in these captures (the camera is moved by
-  the script every few frames); in real-time play the history is continuous.
-- Not done in this pass: a foreground pass that would keep the body crisp in front of clouds; rooftop props have no
-  collision; people are simple figures (good from the air and the roofs, not close up on the street); no IK for feet
-  on uneven ground.
+- Not done in this pass: people are simple figures (good from the air and the roofs, not close up on the street);
+  no IK for feet on uneven ground.
+
+## Release 2.0.0 — fixes before the official release
+
+| Issue | Cause | Fix | Checked by |
+|---|---|---|---|
+| Body semi-transparent and smeared above the clouds | The clouds are drawn at reduced resolution with temporal upscaling; their history was blended over the body | `ForegroundPass`: the body (layer 5) is drawn again after the clouds into its own target with depth, and composited with a depth test against the scene | Scene 8 from the production build, before/after crop: [`after/release-ghosting-before-after.png`](after/release-ghosting-before-after.png); smoke screenshot 7 |
+| Rooftop fences and condensers had no collision | Props were render-only boxes | The tile mesher records each fence edge, parapet and roof equipment box as a solid prism; the worker adds them to the collision tiles | `tests/rooftop.test.ts` (fence stops a walker, a condenser can be stood on); smoke check "rooftop fences and equipment are solid" |
+| Camera stuck to a building wall right after take-off | The boom was only shortened, never lifted, when a wall or housing was behind the body | If the free boom length is under 2.6 m the camera tries steeper pitches (0.25–1.1 rad) and eases over the obstacle; spawn now requires a free roof spot | `tests/rooftop.test.ts` (camera rises over a housing); smoke check "camera keeps its distance from the body" |
+
+Flight numbers, graphics settings and the city look were not changed. Removed: the unused post-process rain
+(`RainEffect`), the dev test pages, two old screenshot tools, and unused code (`addOverlayEffect`, `bankPerTurn`,
+`ClipName`).

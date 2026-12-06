@@ -12,6 +12,7 @@ import type { RigMap } from './rig';
 import { MAKEHUMAN } from './profiles';
 import { POSES, NO_PARAMS, type PoseName, type PoseDef, type PoseParams } from './poses';
 import { lampUniforms } from '../city/plateau/world/lamplight.js';
+import { FOREGROUND_LAYER } from './ForegroundPass';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m4 = new THREE.Matrix4();
 
@@ -28,7 +29,6 @@ interface BoneInfo {
   curWorld: THREE.Quaternion;
 }
 
-export type ClipName = 'idle' | 'idle_breathe' | 'walk' | 'run' | 'jump' | 'fall' | 'land';
 
 export class Character {
   /** placed at the feet, yawed to the facing direction */
@@ -66,6 +66,7 @@ export class Character {
       const m = o as THREE.SkinnedMesh;
       if (!m.isMesh) return;
       m.castShadow = true;
+      m.layers.enable(FOREGROUND_LAYER);
       m.receiveShadow = true;
       m.frustumCulled = false; // (skinned bounds are the bind pose's: a flying body leaves them)
       const mat = m.material as THREE.MeshStandardMaterial;

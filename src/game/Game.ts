@@ -7,6 +7,7 @@ import { Player, type PlayerInput } from '../player/Player';
 import { FlightCamera } from '../camera/FlightCamera';
 import { Weather, labelFor } from '../weather/Weather';
 import { RainPass } from '../weather/RainPass';
+import { ForegroundPass, FOREGROUND_LAYER } from '../character/ForegroundPass';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Input } from '../core/Input';
 import { UI } from '../ui/UI';
@@ -87,6 +88,9 @@ export class Game {
     const city = this.city;
     await city.load();
     this.applyQuality(this.settings.quality);
+    // the body drawn again after the clouds (no smearing into their temporal history), then the rain over all
+    city.addOverlayPass(new ForegroundPass(city.scene, city.camera));
+    city.scene.traverse((o) => { if ((o as THREE.Light).isLight) o.layers.enable(FOREGROUND_LAYER); });
     this.rain = new RainPass(city.camera, 16000);
     city.addOverlayPass(this.rain);
     this.ui.setCredits('PLATEAU (MLIT) · GSI · © OpenStreetMap contributors · Procedural Tokyo');

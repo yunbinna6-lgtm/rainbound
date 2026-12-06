@@ -2,7 +2,6 @@
 // interface the game talks to. Swapping the city for another (a different area, another renderer) means
 // writing another class with the same surface — see City in ./City.ts.
 import * as THREE from 'three';
-import { EffectPass } from 'postprocessing';
 import { makeProjection } from './plateau/shared/geo.js';
 import { createMaterials, shared, setVariant } from './plateau/world/materials.js';
 import { loadTextures } from './plateau/world/textures.js';
@@ -257,14 +256,6 @@ export class CityWorld implements City {
     const a = this.atmosphere, index = a.composer.passes.indexOf(a.flarePass);
     a.composer.addPass(pass, index >= 0 ? index : undefined);
     a.composer.setSize(innerWidth, innerHeight); // (sizes and the depth texture for the new pass)
-    return pass;
-  }
-
-  /** A post-process effect drawn over the finished scene (sky and clouds included), before bloom and tone mapping. */
-  addOverlayEffect(effect: unknown) {
-    const a = this.atmosphere, pass = new EffectPass(this.camera, effect as never);
-    const index = a.composer.passes.indexOf(a.flarePass);
-    a.composer.addPass(pass, index >= 0 ? index : undefined);
     return pass;
   }
 

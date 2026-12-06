@@ -73,8 +73,9 @@ src/
   config/flight.ts      every flight and camera number
   player/Player.ts      states and physics (ground, air, fly, landing, sit, lie)
   camera/FlightCamera.ts
-  character/            Character (GLB + clips + procedural poses), rig.ts (bone roles), poses.ts
-  weather/              Weather (cycle, power), RainEffect (post-process rain)
+  character/            Character (GLB + clips + procedural poses + retargeting), profiles.ts, rig.ts (bone roles),
+                        poses.ts, ForegroundPass (the body drawn crisp after the clouds)
+  weather/              Weather (cycle, power), RainPass (world-space rain and splashes)
   audio/AudioEngine.ts  all sound and music, synthesised
   city/                 City interface, CityWorld adapter, fuji.ts; plateau/ = vendored Procedural Tokyo (MIT)
   world/Collision.ts    building prisms from the city tiles
@@ -87,7 +88,7 @@ public/
   models/anim-mixamo.glb           Mixamo skeleton + 14 clips (drives other rigs by retargeting)
   models/hero.glb                  CC0 fallback character (tools/build-character.mjs)
 tools/  build-mixamo.mjs, build-character.mjs, fetch-city.mjs, smoke.mjs, scenes.mjs (10 comparison scenes),
-        video.mjs (fixed-step flight video), visual.mjs, shot.mjs
+        video.mjs (fixed-step flight video)
 tests/  vitest unit tests (collision, weather/power, player physics)
 ```
 

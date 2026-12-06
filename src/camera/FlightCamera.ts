@@ -68,6 +68,8 @@ export class FlightCamera {
   private fov = CAMERA.baseFov;
   private height = CAMERA.lift;
   private initialised = false;
+  /** extra pitch to clear an obstacle behind the body (rad), eased */
+  private avoid = 0;
 
   constructor(private camera: THREE.PerspectiveCamera, private collision: Collision) {}
 
@@ -132,12 +134,24 @@ export class FlightCamera {
     this.side = lerp(this.side, wantSide, 1 - Math.exp(-dt * 1.6));
 
     // ---- place the camera on its orbit
-    _d.set(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     _r.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const origin = _p.copy(focus).addScaledVector(_r, this.side);
     origin.y += this.height * 0.4;
-    const dist = this.distance;
-    const free = this.collision.raycast(origin.x, origin.y, origin.z, _d.x, _d.y, _d.z, dist + this.height * 0.6, CAMERA.wallMargin);
+    const dist = this.distance, reach = dist + this.height * 0.6;
+    const boom = (pitch: number) => {
+      _d.set(Math.sin(this.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(this.yaw) * Math.cos(pitch));
+      return this.collision.raycast(origin.x, origin.y, origin.z, _d.x, _d.y, _d.z, reach, CAMERA.wallMargin);
+    };
+    // a wall right behind the body (a stair housing, the side of a tower): rather than pressing the lens to it,
+    // the view rises over it — looking down a little more until the boom is free again, and easing back after
+    let wantAvoid = 0;
+    if (boom(this.pitch) < Math.min(reach * 0.6, CAMERA.avoidBelow)) {
+      wantAvoid = CAMERA.avoidSteps[CAMERA.avoidSteps.length - 1];
+      for (const step of CAMERA.avoidSteps) if (boom(Math.min(this.pitch + step, 1.45)) >= reach * 0.85) { wantAvoid = step; break; }
+    }
+    this.avoid = lerp(this.avoid, wantAvoid, 1 - Math.exp(-dt * (wantAvoid > this.avoid ? 3.5 : 1.0)));
+    const pitchNow = Math.min(this.pitch + this.avoid, 1.45);
+    const free = boom(pitchNow);
     const want = Math.max(0.5, free);
     this.shown = want < this.shown ? want : lerp(this.shown, want, 1 - Math.exp(-dt * 2.2));
     const k = this.shown / Math.max(dist, 1e-3);
